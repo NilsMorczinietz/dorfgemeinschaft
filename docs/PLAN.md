@@ -149,7 +149,7 @@ Jeder Meilenstein endet mit einem überprüfbaren Ergebnis. Kein Netzwerkcode im
 - BepInEx schreibt seine `BepInEx.cfg` mit gemischten Zeilenenden; der Installer ändert nur den einen Wert und lässt eine schon richtige Datei byte-gleich.
 - Steam führt Dorfromantik nicht immer unter `apps` in `libraryfolders.vdf`; der Installer sucht deshalb in jeder Bibliothek nach `appmanifest_1455840.acf` und nimmt den Ordnernamen daraus (nur einfache Namen).
 - Der Deinstaller entfernt BepInEx nur, wenn der Installer es eingerichtet hat (`BepInEx/Dorfgemeinschaft/installer.ini`) und keine andere Mod es nutzt; Gruppen wandern vorher nach `%LOCALAPPDATA%\Dorfgemeinschaft\saved-groups` und kommen bei der nächsten Installation zurück, wenn dort noch keine liegen.
-- Vor der ersten Veröffentlichung offen: GitHub-Repository anlegen, Toukana Interactive informieren (Abschnitt 6), Datum im Changelog setzen; M5 (Partie mit zwei Steam-Konten) lässt sich mit dem Paket jetzt auch mit einem Freund ohne WSL prüfen.
+- Erste Veröffentlichung: Repository öffentlich, Version 0.1.0 am 19.12.2026 als GitHub-Release. Noch offen: Toukana Interactive informieren (Abschnitt 6); M5 (Partie mit zwei Steam-Konten) lässt sich mit dem Paket jetzt auch mit einem Freund ohne WSL prüfen.
 
 ### Gruppen als Karten, Tafel im Stil des Spiels, Rückseiten des Stapels (19.12.2026)
 - Vergleich mit den Original-Bildschirmen (`tools/menu-gallery.sh`, Szenen `original-*`): Das Spiel fragt in einer abgeschrägten, unscharf hinterlegten Tafel in der Farbe des Bioms („Willst du das Spiel beenden?“, Ja | Nein), zeigt Spielstände als Karten (205 × 260, „+“ für ein neues Spiel, Löschen als Sechseck in der Ecke) und spricht den Spieler mit „du“ an, kurz und ohne Fachwörter.

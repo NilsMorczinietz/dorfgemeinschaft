@@ -3,7 +3,7 @@
 All notable changes for players. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/). Every player in a game needs the same version.
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-19
 
 First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Windows.
 
@@ -55,3 +55,5 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - The host checks every move and limits message rates; all network input is validated.
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
+
+[0.1.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.1.0
