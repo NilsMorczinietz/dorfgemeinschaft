@@ -116,6 +116,12 @@ internal static class SaveCardParts
 
         if (!interactive)
         {
+            // As in the game's question: picture and name only, the line and its separator stay hidden.
+            if (line.GetComponent<CanvasGroup>() is { } lineGroup)
+            {
+                lineGroup.alpha = 0f;
+            }
+
             return;
         }
 
@@ -167,10 +173,21 @@ internal static class SaveCardParts
         root.Find(DefaultPicture).gameObject.SetActive(texture == null);
         if (texture != null)
         {
-            // Filling the square the way the game fills it with a save game's screenshot: full height, cut at the sides.
+            // Covering the card's picture area whatever its shape, centred and cut where it sticks out: the square
+            // cards in the menu cut it at the sides, the wide card in a question at the top and bottom. The fitter
+            // follows the area when the layout sizes it later, so the picture never falls short of the frame.
             picture.texture = texture;
-            var height = Mathf.Max(picture.rectTransform.sizeDelta.y, 1f);
-            picture.rectTransform.sizeDelta = new Vector2(height * texture.width / Mathf.Max(texture.height, 1), height);
+            var fitter = picture.GetComponent<AspectRatioFitter>();
+            if (fitter == null)
+            {
+                fitter = picture.gameObject.AddComponent<AspectRatioFitter>();
+            }
+
+            fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            fitter.aspectRatio = (float)texture.width / Mathf.Max(texture.height, 1);
+            var area = picture.rectTransform;
+            area.pivot = new Vector2(0.5f, 0.5f);
+            area.anchoredPosition = Vector2.zero;
         }
     }
 }
