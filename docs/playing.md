@@ -53,11 +53,19 @@ longer one). Deleting a group only removes your copy; the others keep theirs.
   <img src="images/lobby.webp" alt="Lobby of a group with an unfinished game" width="85%">
 </p>
 
+<p align="center">
+  <img src="images/rules.webp" alt="The custom mode's rules with the game's sliders in two columns" width="85%">
+</p>
+
 The lobby lists who is there and, pale, the members who are not (yet) there. **Unlocks** opens the game's own rewards
 screen with the group's challenges and unlocks. **History** lists the group's games, newest first: mode, date, points
 and tiles, and above them the number of finished games, the best and the average score. Click a game for its details:
 when it ended, the rules it was played with, what it unlocked and each player's tiles and points. Maps are not kept.
-Guests see the same tabs, rules and history, but only the host chooses. Two players are enough to start; latecomers can be
+Guests see the same tabs, rules and history, but only the host chooses.
+
+<p align="center">
+  <img src="images/history.webp" alt="The group's history: games with mode, date, points and tiles" width="85%">
+</p> Two players are enough to start; latecomers can be
 invited during the game and catch up.
 
 <p align="center">

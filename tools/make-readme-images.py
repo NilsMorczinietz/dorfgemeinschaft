@@ -33,8 +33,10 @@ INK = (36, 44, 20)
 SHOTS = [
     ("groups", "gallery", "04-offene-gruppe-bei-freund.png", None),
     ("lobby", "gallery", "15-host-bekannte-gruppe-offene-partie.png", None),
-    ("start-screen", "gallery", "42-startbildschirm-in-der-lobby.png", None),
-    ("group-unlocks", "gallery", "47-freischaltungen-der-gruppe.png", None),
+    ("rules", "gallery", "21-host-regeln-anpassen.png", None),
+    ("history", "gallery", "24-verlauf.png", None),
+    ("start-screen", "gallery", "52-startbildschirm-in-der-lobby.png", None),
+    ("group-unlocks", "gallery", "57-freischaltungen-der-gruppe.png", None),
     ("in-game", "net", "net-result-anna.png", None),
 ]
 INSTALLER = [

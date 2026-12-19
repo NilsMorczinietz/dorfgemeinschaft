@@ -61,7 +61,10 @@ Gastgeber:
 2. Im Hauptmenü am rechten Rand "Mehrspieler" wählen.
 3. Eine Gruppe anklicken (oder mit "+" eine neue gründen), dann
    "Freunde einladen" (Steam-Overlay) und Freunde wählen.
-4. Sind alle da: "Spiel starten" (bzw. "Weiterspielen" oder "Neue Partie").
+4. Oben mit den Reitern den Modus wählen: Klassisch, Schnell, Schwierig
+   oder Eigener Modus (mit den zwölf Reglern des Spiels). Alle sehen die
+   Wahl sofort; eine offene Partie behält ihren Modus.
+5. Sind alle da: "Spiel starten" (bzw. "Weiterspielen" oder "Neue Partie").
 
 Eingeladene:
 - Einladung in Steam annehmen, während das Spiel geschlossen ist; es startet
@@ -84,11 +87,13 @@ Gruppen:
 Jede Runde aus Freunden ist eine Gruppe mit eigenem Fortschritt. Auf dem
 Mehrspieler-Bildschirm stehen die Gruppen als Karten: "+" gründet eine neue
 (mit Namen), ein Klick auf eine Karte eröffnet mit ihr. Die Karte zeigt das
-Brett der letzten Partie. Was ihr gemeinsam freischaltet, gilt ab der
-nächsten Partie für alle in der Gruppe. Eine offene Partie lässt sich an
-einem anderen Abend fortsetzen, auch wenn jemand fehlt oder neu dazukommt.
-In der Lobby zeigt "Freischaltungen" (bzw. der Bildschirm "Belohnungen") den
-Stand der gewählten Gruppe.
+Brett der letzten Partie. Was ihr gemeinsam freischaltet, wirkt wie im
+Einzelspiel sofort, schon in derselben Partie, und gilt für alle in der
+Gruppe. Eine offene Partie lässt sich an einem anderen Abend fortsetzen, auch
+wenn jemand fehlt oder neu dazukommt. In der Lobby zeigt "Freischaltungen"
+(bzw. der Bildschirm "Belohnungen") den Stand der gewählten Gruppe,
+"Verlauf" alle Partien der Gruppe mit Modus, Punkten und dem Anteil jedes
+Spielers.
 
 An einen Tisch kommen nur Mitglieder der Gruppe und Steam-Freunde des Hosts.
 

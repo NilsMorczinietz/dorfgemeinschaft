@@ -29,18 +29,21 @@
 </p>
 
 > [!NOTE]
-> **Preview.** Version 0.2.0 is a public preview, built for Dorfromantik 1.2.3.3 on Windows. Games between
+> **Preview.** Version 0.3.0 is a public preview, built for Dorfromantik 1.2.3.3 on Windows. Games between
 > several instances are tested automatically on every change; a full game between two Steam accounts is the last check
 > still open, so please [report](https://github.com/NilsMorczinietz/dorfgemeinschaft/issues/new/choose) anything odd.
 
 ## Features
 
-- **One landscape, taking turns.** Two to four players place tiles in turn on a shared Classic game. Everyone sees the
+- **One landscape, taking turns.** Two to four players place tiles in turn on a shared game. Everyone sees the
   tile in hand move across the board with the player's name above it, can point at spots while waiting and press
   <kbd>G</kbd> to ping a place for all.
 - **Groups of friends.** Every circle of friends keeps its own unlocks and challenge levels, which grow from game to game,
-  and its unfinished game, which can be continued another evening, also with someone missing or someone new. At the
-  end, everyone sees what each player added: tiles placed and points gained.
+  and its unfinished game, which can be continued another evening, also with someone missing or someone new. What a
+  game unlocks takes effect at once, as in a game of your own. At the end, everyone sees what each player added.
+- **Every mode, the group's history.** The host picks Classic, Quick, Hard or a custom mode with the game's own twelve
+  rule sliders; everyone sees the choice in the lobby. Each group keeps a history of its games: date, mode, rules,
+  points and each player's share, with the best and the average score.
 - **Open tables.** When a friend hosts one of your groups, its card says *Open at …* and one click sits you down. No
   invitation needed; only the group's members and the host's Steam friends get a seat.
 - **Made of the game's own parts.** The multiplayer screen is assembled from the game's menus, cards and fonts,
@@ -59,7 +62,15 @@
   </tr>
   <tr>
     <td align="center"><sub>Each group of friends has its own card, like a save game. <i>Open at Tim</i>: one click to join.</sub></td>
-    <td align="center"><sub>The lobby: who is there, the group's open game, continue or start anew.</sub></td>
+    <td align="center"><sub>The lobby: the game's mode tabs, who is there, the group's open game, continue or start anew.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/rules.webp" alt="The custom mode's rules with the game's sliders in two columns"></td>
+    <td width="50%"><img src="docs/images/history.webp" alt="The group's history: games with mode, date, points and tiles"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Custom mode: the game's own twelve rules, chosen by the host, seen by everyone.</sub></td>
+    <td align="center"><sub>Every group keeps its history: each game with its mode, points and each player's share.</sub></td>
   </tr>
 </table>
 
@@ -89,7 +100,8 @@ installation. Details, troubleshooting and what exactly changes: [installation g
 ## Play together
 
 **Host:** start Dorfromantik, choose **Multiplayer** at the right edge of the main menu, click a group (or found one
-with **+**), invite friends through the Steam overlay and press **Start game** when everyone is there.
+with **+**), pick a mode with the tabs at the top, invite friends through the Steam overlay and press **Start game**
+when everyone is there.
 
 **Friends:** accept the invitation in Steam, the game starts in multiplayer mode by itself. Members of a group can also
 simply click the group's card when it says *Open at …*.
@@ -116,7 +128,9 @@ each checked against a fixed checksum.
 <details>
 <summary><b>Which game modes are supported?</b></summary>
 
-Classic mode for now. Choosing other modes in the lobby is planned.
+Classic, Quick, Hard and Custom (with all twelve rules of the game), chosen by the host for each new game. An
+unfinished game keeps its mode. As in the game itself, the custom mode unlocks nothing. Creative and the monthly
+challenge are not supported.
 </details>
 
 <details>

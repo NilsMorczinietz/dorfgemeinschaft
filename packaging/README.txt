@@ -60,7 +60,10 @@ Host:
 2. In the main menu, choose "Multiplayer" at the right edge.
 3. Click a group (or found a new one with "+"), then "Invite friends"
    (Steam overlay) and pick your friends.
-4. When everyone is there: "Start game" (or "Continue" / "New game").
+4. Pick the mode with the tabs at the top: Classic, Quick, Hard or Custom
+   (with the game's twelve rule sliders). Everyone sees the choice at once;
+   an open game keeps its mode.
+5. When everyone is there: "Start game" (or "Continue" / "New game").
 
 Invited players:
 - Accept the invitation in Steam while the game is closed; it then starts in
@@ -81,10 +84,11 @@ Groups:
 Every circle of friends is a group with its own progress. The multiplayer
 screen shows the groups as cards: "+" founds a new one (with a name), a click
 on a card opens a game with it. The card shows the board of the last game.
-What you unlock together counts for everyone in the group from the next game
-on. An open game can be continued on another evening, even if someone is
-missing or new. In the lobby, "Unlocks" (or the "Rewards" screen) shows the
-chosen group's progress.
+What you unlock together takes effect at once, in the same game, as in a game
+of your own, for everyone in the group. An open game can be continued on
+another evening, even if someone is missing or new. In the lobby, "Unlocks"
+(or the "Rewards" screen) shows the chosen group's progress, "History" every
+game of the group with its mode, points and each player's share.
 
 Members of a group need no invitation: when a card says "Open at ...", one
 click sits you down. Only the group's members and the host's Steam friends
