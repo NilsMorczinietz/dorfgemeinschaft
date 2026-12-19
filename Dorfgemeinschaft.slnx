@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Dorfgemeinschaft.Core/Dorfgemeinschaft.Core.csproj" />
+    <Project Path="src/Dorfgemeinschaft.Plugin/Dorfgemeinschaft.Plugin.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/StrippingCheck/StrippingCheck.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Dorfgemeinschaft.Core.Tests/Dorfgemeinschaft.Core.Tests.csproj" />
+  </Folder>
+</Solution>

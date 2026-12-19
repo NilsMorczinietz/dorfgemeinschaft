@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      # The plugin needs the game's assemblies and is built locally; CI covers the game-independent core.
+      - run: dotnet restore tests/Dorfgemeinschaft.Core.Tests --locked-mode
+      - run: dotnet build tests/Dorfgemeinschaft.Core.Tests -c Release --no-restore
+      - run: dotnet test --project tests/Dorfgemeinschaft.Core.Tests -c Release --no-build
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Windows PowerShell 5.1, the version every player has.
+      - name: Installer tests
+        shell: powershell
+        run: .\packaging\tests\Installer.Tests.ps1

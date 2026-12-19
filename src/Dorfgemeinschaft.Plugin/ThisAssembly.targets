@@ -1,0 +1,15 @@
+<Project>
+  <!-- Generates ThisAssembly.Version from the central <Version>, so the plugin attribute cannot drift. -->
+  <Target Name="GenerateThisAssembly" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <ThisAssemblyFile>$(IntermediateOutputPath)ThisAssembly.g.cs</ThisAssemblyFile>
+      <!-- BepInEx 5 parses the plugin version with System.Version: "0.2.0-rc.1" would make it skip the plugin. -->
+      <ThisAssemblyNumericVersion>$([System.Text.RegularExpressions.Regex]::Replace($(Version), '[-+].*$', ''))</ThisAssemblyNumericVersion>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(ThisAssemblyFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="namespace Dorfgemeinschaft.Plugin%3B;internal static class ThisAssembly { public const string Version = &quot;$(Version)&quot;%3B public const string NumericVersion = &quot;$(ThisAssemblyNumericVersion)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(ThisAssemblyFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

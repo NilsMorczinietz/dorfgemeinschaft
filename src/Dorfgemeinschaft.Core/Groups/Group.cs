@@ -1,0 +1,437 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Session;
+
+namespace Dorfgemeinschaft.Groups;
+
+/// <summary>Somebody who has played with a group.</summary>
+public sealed class GroupMember
+{
+    public GroupMember(string key, string name, long lastPlayed)
+    {
+        if (!Group.IsPlayerKey(key) || lastPlayed < 0)
+        {
+            throw new ArgumentException("Invalid member.", nameof(key));
+        }
+
+        Key = key;
+        Name = PlayerName.Sanitize(name);
+        LastPlayed = lastPlayed;
+    }
+
+    /// <summary>Who the player is: <c>steam:</c> and the Steam ID (from the transport, not claimed by the player), or <c>name:</c> and the name in development games.</summary>
+    public string Key { get; }
+
+    public string Name { get; }
+
+    /// <summary>Last game with the group, in seconds since 1970 (UTC).</summary>
+    public long LastPlayed { get; }
+}
+
+/// <summary>
+/// The group's unfinished game: everything needed to set it up again (seed, the progress at its
+/// start) and the placements made so far, each with the control values to check it against when
+/// it is placed again.
+/// </summary>
+public sealed class OpenGame
+{
+    public const int MaxMoves = 5_000;
+
+    /// <summary>A full copy, with the placements.</summary>
+    public OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, IReadOnlyList<PlacementRecord> moves)
+        : this(id, seed, startProgress, started, updated, moves?.Count ?? 0, moves != null && moves.Count > 0 ? moves[moves.Count - 1].Score : 0, moves)
+    {
+    }
+
+    /// <summary>A summary without the placements, as offered to the players in the lobby.</summary>
+    public OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, int length, int score)
+        : this(id, seed, startProgress, started, updated, length, score, Array.Empty<PlacementRecord>())
+    {
+    }
+
+    private OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, int length, int score, IReadOnlyList<PlacementRecord>? moves)
+    {
+        if (id == Guid.Empty || started < 0 || updated < 0 || length < 0 || length > MaxMoves || moves == null
+            || (moves.Count != 0 && moves.Count != length))
+        {
+            throw new ArgumentException("Invalid open game.");
+        }
+
+        Id = id;
+        Seed = seed;
+        StartProgress = startProgress ?? throw new ArgumentNullException(nameof(startProgress));
+        Started = started;
+        Updated = updated;
+        Length = length;
+        Score = score;
+        Moves = moves.ToArray();
+    }
+
+    public Guid Id { get; }
+
+    public int Seed { get; }
+
+    /// <summary>The group's progress when the game began: the game is set up with exactly this again.</summary>
+    public GroupProgress StartProgress { get; }
+
+    public long Started { get; }
+
+    public long Updated { get; }
+
+    /// <summary>Placements made so far.</summary>
+    public int Length { get; }
+
+    /// <summary>Score after the last placement.</summary>
+    public int Score { get; }
+
+    /// <summary>The placements in order; empty in a summary (see <see cref="HasMoves"/>).</summary>
+    public IReadOnlyList<PlacementRecord> Moves { get; }
+
+    /// <summary>False for a summary: the placements are not included.</summary>
+    public bool HasMoves => Moves.Count == Length;
+
+    public OpenGame WithMoves(IReadOnlyList<PlacementRecord> moves, long updated) =>
+        new OpenGame(Id, Seed, StartProgress, Started, Math.Max(Updated, updated), moves);
+
+    public OpenGame Summary() => new OpenGame(Id, Seed, StartProgress, Started, Updated, Length, Score);
+}
+
+/// <summary>
+/// A fixed round of players with its own progress, its unfinished game and a note of the games
+/// it finished or dropped. Every member keeps a full copy; copies are merged so that progress is
+/// never lost and a finished game never comes back. Immutable: every change returns a new group.
+/// </summary>
+public sealed class Group
+{
+    public const int MaxMembers = 32;
+    public const int MaxClosedGames = 64;
+    public const int MaxKeyLength = 40;
+
+    public Group(
+        Guid id,
+        long created,
+        long lastPlayed,
+        IEnumerable<GroupMember> members,
+        GroupProgress progress,
+        OpenGame? open,
+        IEnumerable<Guid> closed,
+        int gamesFinished,
+        int bestScore,
+        string? title = null)
+    {
+        if (id == Guid.Empty || created < 0 || lastPlayed < 0 || gamesFinished < 0 || bestScore < 0)
+        {
+            throw new ArgumentException("Invalid group.");
+        }
+
+        var memberList = (members ?? throw new ArgumentNullException(nameof(members))).ToList();
+        var closedList = (closed ?? throw new ArgumentNullException(nameof(closed))).ToList();
+        if (memberList.Count > MaxMembers || memberList.Select(m => m.Key).Distinct(StringComparer.Ordinal).Count() != memberList.Count
+            || closedList.Count > MaxClosedGames || closedList.Distinct().Count() != closedList.Count || closedList.Contains(Guid.Empty)
+            || (open != null && closedList.Contains(open.Id)))
+        {
+            throw new ArgumentException("Invalid members or games.");
+        }
+
+        Id = id;
+        Created = created;
+        LastPlayed = lastPlayed;
+        Members = memberList.ToArray();
+        Progress = progress ?? throw new ArgumentNullException(nameof(progress));
+        Open = open;
+        Closed = closedList.ToArray();
+        GamesFinished = gamesFinished;
+        BestScore = bestScore;
+        Title = CleanTitle(title);
+    }
+
+    public Guid Id { get; }
+
+    public long Created { get; }
+
+    public long LastPlayed { get; }
+
+    public IReadOnlyList<GroupMember> Members { get; }
+
+    public GroupProgress Progress { get; }
+
+    /// <summary>The unfinished game, if any.</summary>
+    public OpenGame? Open { get; }
+
+    /// <summary>Games finished or dropped, newest last: copies of them are not taken up again.</summary>
+    public IReadOnlyList<Guid> Closed { get; }
+
+    public int GamesFinished { get; }
+
+    public int BestScore { get; }
+
+    /// <summary>The name its founder gave the group; empty for groups named after their members.</summary>
+    public string Title { get; }
+
+    /// <summary>A new group, starting from the given progress (the game's new-player state).</summary>
+    public static Group New(Guid id, long now, GroupProgress progress, string? title = null) =>
+        new Group(id, now, now, Array.Empty<GroupMember>(), progress, null, Array.Empty<Guid>(), 0, 0, title);
+
+    /// <summary>A group name as it may be stored and shown: like a player name, but empty when nothing usable is left.</summary>
+    public static string CleanTitle(string? title) => PlayerName.Clean(title);
+
+    /// <summary>A player key: short printable ASCII without spaces.</summary>
+    public static bool IsPlayerKey(string? key) =>
+        !string.IsNullOrEmpty(key) && key!.Length <= MaxKeyLength && key.All(c => c > ' ' && c <= '~');
+
+    public bool IsMember(string? key) => key != null && Members.Any(m => m.Key == key);
+
+    /// <summary>What the group is called: its title, or else the members' names (<see cref="MemberNames"/>).</summary>
+    public string Name(int maxNames = 4) => Title.Length > 0 ? Title : MemberNames(maxNames);
+
+    /// <summary>The members' names in alphabetical order, the first few of them and how many else ("Jonas, Lea +2").</summary>
+    public string MemberNames(int maxNames = 4)
+    {
+        var names = Members.Select(m => m.Name).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var shown = string.Join(", ", names.Take(maxNames));
+        return names.Count > maxNames ? shown + " +" + (names.Count - maxNames).ToString(System.Globalization.CultureInfo.InvariantCulture) : shown;
+    }
+
+    /// <summary>Adds or refreshes members (the players of a game).</summary>
+    public Group WithMembers(IEnumerable<GroupMember> players)
+    {
+        var merged = MergeMembers(Members, players ?? throw new ArgumentNullException(nameof(players)));
+        var lastPlayed = merged.Count > 0 ? Math.Max(LastPlayed, merged.Max(m => m.LastPlayed)) : LastPlayed;
+        return new Group(Id, Created, lastPlayed, merged, Progress, Open, Closed, GamesFinished, BestScore, Title);
+    }
+
+    /// <summary>A game begins: it becomes the open game (an open game with another id is dropped).</summary>
+    public Group StartGame(Guid gameId, int seed, GroupProgress startProgress, long now)
+    {
+        if (Open != null && Open.Id == gameId)
+        {
+            // Continued: the saved placements stay until the game has gone past them (RecordMoves).
+            return new Group(Id, Created, Math.Max(LastPlayed, now), Members, Progress, Open, Closed, GamesFinished, BestScore, Title);
+        }
+
+        var closed = Open != null ? AddClosed(Closed, Open.Id) : Closed.ToList();
+        closed.Remove(gameId);
+        var open = new OpenGame(gameId, seed, startProgress, now, now, Array.Empty<PlacementRecord>());
+        return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, startProgress), open, closed, GamesFinished, BestScore, Title);
+    }
+
+    /// <summary>The game goes on: its placements so far and the progress reached with them.</summary>
+    public Group RecordMoves(IReadOnlyList<PlacementRecord> moves, GroupProgress reached, long now)
+    {
+        if (Open == null)
+        {
+            throw new InvalidOperationException("No open game.");
+        }
+
+        if (moves == null)
+        {
+            throw new ArgumentNullException(nameof(moves));
+        }
+
+        // While a continued game is placed again, the saved placements are the longer record.
+        var open = Open.HasMoves && moves.Count < Open.Length && IsStartOf(moves, Open.Moves)
+            ? Open
+            : Open.WithMoves(moves, now);
+        return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), open, Closed, GamesFinished, BestScore, Title);
+    }
+
+    /// <summary>The open game reached its end.</summary>
+    public Group FinishGame(int score, GroupProgress reached, long now)
+    {
+        var closed = Open != null ? AddClosed(Closed, Open.Id) : Closed.ToList();
+        return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), null, closed,
+            GamesFinished + 1, Math.Max(BestScore, Math.Max(0, score)), Title);
+    }
+
+    /// <summary>The players chose a new game instead of the open one; what it unlocked stays.</summary>
+    public Group DiscardOpenGame()
+    {
+        if (Open == null)
+        {
+            return this;
+        }
+
+        return new Group(Id, Created, LastPlayed, Members, Progress, null, AddClosed(Closed, Open.Id), GamesFinished, BestScore, Title);
+    }
+
+    /// <summary>The same group without the placements of its open game: what the host shows the others in the lobby.</summary>
+    public Group Summary() => new Group(Id, Created, LastPlayed, Members, Progress, Open?.Summary(), Closed, GamesFinished, BestScore, Title);
+
+    /// <summary>
+    /// Merges two full copies of the same group: members and finished games of both, per entry the
+    /// higher progress, the better statistics. Of two open games the longer one (same game) or the
+    /// more recent one (different games) stays; the other counts as dropped, so merges settle.
+    /// Games either copy has finished or dropped never come back.
+    /// </summary>
+    public static Group Merge(Group mine, Group theirs)
+    {
+        if (mine == null)
+        {
+            throw new ArgumentNullException(nameof(mine));
+        }
+
+        if (theirs == null)
+        {
+            throw new ArgumentNullException(nameof(theirs));
+        }
+
+        if (mine.Id != theirs.Id)
+        {
+            throw new ArgumentException("Different groups.", nameof(theirs));
+        }
+
+        var closed = mine.Closed.ToList();
+        foreach (var id in theirs.Closed)
+        {
+            closed = AddClosed(closed, id);
+        }
+
+        var candidates = new[] { mine.Open, theirs.Open }.Where(o => o != null && o.HasMoves && !closed.Contains(o.Id)).Select(o => o!).ToList();
+        OpenGame? open = null;
+        if (candidates.Count == 1)
+        {
+            open = candidates[0];
+        }
+        else if (candidates.Count == 2)
+        {
+            var first = candidates[0];
+            var second = candidates[1];
+            if (first.Id == second.Id)
+            {
+                open = second.Length > first.Length ? second : first;
+            }
+            else
+            {
+                open = second.Updated > first.Updated ? second : first;
+                closed = AddClosed(closed, open == first ? second.Id : first.Id);
+            }
+        }
+
+        // An open game that the other copy knows as finished is dropped by the filter above; its
+        // id is in the closed list already.
+        return new Group(
+            mine.Id,
+            Math.Min(mine.Created, theirs.Created),
+            Math.Max(mine.LastPlayed, theirs.LastPlayed),
+            MergeMembers(mine.Members, theirs.Members),
+            GroupProgress.Merge(mine.Progress, theirs.Progress),
+            open,
+            closed,
+            Math.Max(mine.GamesFinished, theirs.GamesFinished),
+            Math.Max(mine.BestScore, theirs.BestScore),
+            mine.Title.Length > 0 ? mine.Title : theirs.Title);
+    }
+
+    /// <summary>
+    /// What the host told everyone at the start of a game, taken into this player's copy: members,
+    /// progress, finished games and statistics. The open game is set up separately; an open game
+    /// the host knows as finished is dropped here.
+    /// </summary>
+    public Group TakeOver(Group header)
+    {
+        if (header == null)
+        {
+            throw new ArgumentNullException(nameof(header));
+        }
+
+        if (header.Id != Id)
+        {
+            throw new ArgumentException("Different groups.", nameof(header));
+        }
+
+        var closed = Closed.ToList();
+        foreach (var id in header.Closed)
+        {
+            closed = AddClosed(closed, id);
+        }
+
+        var open = Open != null && !closed.Contains(Open.Id) ? Open : null;
+        return new Group(
+            Id,
+            Math.Min(Created, header.Created),
+            Math.Max(LastPlayed, header.LastPlayed),
+            MergeMembers(Members, header.Members),
+            GroupProgress.Merge(Progress, header.Progress),
+            open,
+            closed,
+            Math.Max(GamesFinished, header.GamesFinished),
+            Math.Max(BestScore, header.BestScore),
+            header.Title.Length > 0 ? header.Title : Title);
+    }
+
+    /// <summary>
+    /// True when taking <paramref name="mine"/> into the host's copy (of which <paramref name="offered"/>
+    /// is the summary) would change nothing: then a guest need not send it.
+    /// </summary>
+    public static bool AddsNothing(Group offered, Group mine)
+    {
+        if (offered == null || mine == null || offered.Id != mine.Id)
+        {
+            return true;
+        }
+
+        var progressKnown = GroupProgress.Merge(offered.Progress, mine.Progress).Equals(offered.Progress);
+        var membersKnown = mine.Members.All(m => offered.Members.Any(o => o.Key == m.Key && o.LastPlayed >= m.LastPlayed));
+        var closedKnown = mine.Closed.All(offered.Closed.Contains);
+        var openKnown = mine.Open == null
+            || offered.Closed.Contains(mine.Open.Id)
+            || (offered.Open != null && offered.Open.Id == mine.Open.Id && offered.Open.Length >= mine.Open.Length);
+        var titleKnown = mine.Title.Length == 0 || offered.Title.Length > 0;
+        return progressKnown && membersKnown && closedKnown && openKnown && titleKnown
+            && offered.GamesFinished >= mine.GamesFinished && offered.BestScore >= mine.BestScore;
+    }
+
+    /// <summary>True when <paramref name="part"/> is the beginning of <paramref name="whole"/> (same cells, turns and tiles).</summary>
+    public static bool IsStartOf(IReadOnlyList<PlacementRecord> part, IReadOnlyList<PlacementRecord> whole)
+    {
+        if (part == null || whole == null || part.Count > whole.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < part.Count; i++)
+        {
+            if (!SameMove(part[i], whole[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The same placement with the same outcome; the running number may differ between recordings.</summary>
+    public static bool SameMove(PlacementRecord a, PlacementRecord b) =>
+        a.Q == b.Q && a.R == b.R && a.Rotation == b.Rotation && a.TileSeed == b.TileSeed && a.IsQuestTile == b.IsQuestTile
+        && a.PlacedByPlayer == b.PlacedByPlayer && a.Score == b.Score && a.StackHeight == b.StackHeight
+        && a.GeneratedTiles == b.GeneratedTiles && a.QuestState == b.QuestState;
+
+    private static List<GroupMember> MergeMembers(IEnumerable<GroupMember> first, IEnumerable<GroupMember> second)
+    {
+        var byKey = new Dictionary<string, GroupMember>(StringComparer.Ordinal);
+        foreach (var member in first.Concat(second))
+        {
+            if (!byKey.TryGetValue(member.Key, out var known) || member.LastPlayed > known.LastPlayed)
+            {
+                byKey[member.Key] = member;
+            }
+        }
+
+        // The most recent players stay if there are ever too many.
+        return byKey.Values.OrderByDescending(m => m.LastPlayed).ThenBy(m => m.Key, StringComparer.Ordinal).Take(MaxMembers).ToList();
+    }
+
+    private static List<Guid> AddClosed(IEnumerable<Guid> closed, Guid id)
+    {
+        var list = closed.Where(c => c != id).ToList();
+        list.Add(id);
+        while (list.Count > MaxClosedGames)
+        {
+            list.RemoveAt(0);
+        }
+
+        return list;
+    }
+}

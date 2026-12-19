@@ -1,0 +1,6 @@
+<Project>
+  <!-- Copy to Local.props (git-ignored) if the game is not in the default Steam library. -->
+  <PropertyGroup>
+    <GamePath>/mnt/d/SteamLibrary/steamapps/common/Dorfromantik</GamePath>
+  </PropertyGroup>
+</Project>

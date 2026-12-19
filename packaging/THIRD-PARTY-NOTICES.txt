@@ -1,0 +1,48 @@
+Third-party software
+====================
+
+This package contains only Dorfgemeinschaft's own files (MIT license, see
+LICENSE.txt), with one exception: the GitHub button's icon (see the end of this
+file). The installer downloads the following on the player's computer; none of
+it is part of this package.
+
+BepInEx 5.4.23.6 (with HarmonyX and Unity Doorstop)
+  Source:   https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6
+  License:  LGPL-2.1 (BepInEx), MIT (HarmonyX), LGPL-2.1 (Unity Doorstop)
+  Checked:  SHA-256 6c57a714a892efb4e9e1fef63d608a3391f30ec984031c465404e4ee381a0755
+
+Unity 2021.3.45f2 .NET class libraries (Mono, Windows flavour; 15 files)
+  Source:   https://download.unity3d.com/download_unity/88f88f591b2e/LinuxEditorInstaller/Unity-2021.3.45f2.tar.xz
+            (only the files listed in installer/corlibs-2021.3.45f2-win32.sha256 are kept)
+  Owner:    Unity Technologies; distributed by Unity under its own terms
+  Checked:  SHA-256 of every file, see installer/corlibs-2021.3.45f2-win32.sha256
+
+Dorfromantik and its files belong to Toukana Interactive. The mod uses them in
+the player's own installation and never copies or distributes them.
+
+GitHub icon in Dorfgemeinschaft.dll (button to the project's repository)
+  Drawn from "mark-github" of Octicons, https://github.com/primer/octicons
+  The GitHub logo is a trademark of GitHub, Inc.; it is used only to link to
+  the project's page on GitHub. Octicons license:
+
+MIT License
+
+Copyright (c) 2026 GitHub Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

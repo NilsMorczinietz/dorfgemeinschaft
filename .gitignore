@@ -1,0 +1,32 @@
+# Build output
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+.idea/
+
+# Local machine configuration (game path)
+Local.props
+
+# NEVER commit game files or decompiled game code
+.decompiled/
+lib/
+*.dll
+*.pdb
+!tools/**/*.dll
+
+# Logs
+*.log
+
+# Private keys never belong here (the release signing key lives in ~/.config/dorfgemeinschaft)
+*.pem
+*.key
+!tools/release-signing-key.pub.pem
+
+# Test results
+TestResults/
+
+# Local working notes (kept on the maintainer's machine)
+CLAUDE.md
+docs/Dorfromantik-Multiplayer-Mod.md

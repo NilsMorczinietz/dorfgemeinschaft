@@ -1,0 +1,286 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Recording;
+using Xunit;
+using static Dorfgemeinschaft.Core.Tests.GroupTests;
+
+namespace Dorfgemeinschaft.Core.Tests;
+
+/// <summary>The groups of several computers through a few evenings of play, without network or game.</summary>
+public class GroupDeskTests
+{
+    private static GroupMember Player(string name, long now) => new("name:" + name.ToLowerInvariant(), name, now);
+
+    private static GroupDesk Desk(string name, params Group[] groups) => new(groups, "name:" + name.ToLowerInvariant());
+
+    private static string[] Keys(params string[] names) => names.Select(n => "name:" + n.ToLowerInvariant()).ToArray();
+
+    /// <summary>One evening: the host starts, the guests follow, everyone saves the same placements and progress.</summary>
+    private static void PlayEvening(GroupDesk host, GroupDesk[] guests, string[] names, int moves, GroupProgress reached, long now, bool finish = false)
+    {
+        Assert.Equal(guests.Length + 1, names.Length);
+        var begun = host.BeginAsHost(500, names.Select(n => Player(n, now)).ToList(), now);
+        foreach (var guest in guests)
+        {
+            guest.BeginAsGuest(begun.Start, begun.Seed, now);
+        }
+
+        var placements = begun.Restore.Concat(Enumerable.Range(begun.Restore.Count + 1, moves).Select(i => Move(i))).ToList();
+        foreach (var desk in guests.Append(host))
+        {
+            desk.Progressed(placements, reached, now + 10);
+            if (finish)
+            {
+                desk.Finished(900, reached, now + 20);
+            }
+        }
+    }
+
+    [Fact]
+    public void AGroupContinuesWithAnotherMemberAndTakesInTheNewcomer()
+    {
+        // Evening one: Anna hosts, Ben and Carl join, eight tiles, then they stop.
+        var anna = Desk("Anna");
+        var ben = Desk("Ben");
+        var carl = Desk("Carl");
+        Assert.Equal(GroupPlan.NewGroup, anna.Plan);
+        PlayEvening(anna, new[] { ben, carl }, new[] { "Anna", "Ben", "Carl" }, 8, Progress(champion: 1), 1_000);
+        var groupId = anna.Current!.Id;
+        foreach (var desk in new[] { anna, ben, carl })
+        {
+            Assert.Equal(groupId, desk.Current!.Id);
+            Assert.Equal(8, desk.Current.Open!.Moves.Count);
+            Assert.Equal(1, desk.Current.Progress.Challenges[0].Level);
+            Assert.Equal(new[] { "Anna", "Ben", "Carl" }, desk.Current.Name().Split(new[] { ", " }, StringSplitOptions.None));
+        }
+
+        // Evening two: Ben cannot come, Dora can. Anna's lobby suggests the group because Carl is a member.
+        var dora = Desk("Dora");
+        var annaNext = Desk("Anna", anna.TakeChanged().ToArray());
+        var carlNext = Desk("Carl", carl.TakeChanged().ToArray());
+        annaNext.Suggest(Keys("Anna", "Carl", "Dora"));
+        Assert.Equal(groupId, annaNext.Selected!.Id);
+        Assert.Equal(GroupPlan.Continue, annaNext.Plan);
+        var offer = new GroupOffer(1, annaNext.Plan, annaNext.Selected.Summary());
+        Assert.Null(carlNext.CopyFor(offer));
+        Assert.Null(dora.CopyFor(offer));
+
+        PlayEvening(annaNext, new[] { carlNext, dora }, new[] { "Anna", "Carl", "Dora" }, 5, Progress(champion: 2), 5_000);
+        foreach (var desk in new[] { annaNext, carlNext, dora })
+        {
+            Assert.Equal(13, desk.Current!.Open!.Moves.Count);
+            Assert.True(desk.Current.IsMember("name:dora"));
+            Assert.Equal(2, desk.Current.Progress.Challenges[0].Level);
+        }
+    }
+
+    [Fact]
+    public void AContinuedGameRestoresTheSavedPlacementsWithTheProgressItStartedWith()
+    {
+        var anna = Desk("Anna");
+        var ben = Desk("Ben");
+        PlayEvening(anna, new[] { ben }, new[] { "Anna", "Ben" }, 6, Progress(champion: 3, rewardState: 2), 1_000);
+        var firstStart = anna.Current!.Open!.StartProgress;
+
+        var again = Desk("Anna", anna.TakeChanged().ToArray());
+        again.Suggest(Keys("Anna", "Ben"));
+        var begun = again.BeginAsHost(12345, new[] { Player("Anna", 2_000), Player("Ben", 2_000) }, 2_000);
+        Assert.Equal(500, begun.Seed);
+        Assert.Equal(6, begun.Restore.Count);
+        Assert.Equal(6, begun.Start.MovesToRestore);
+
+        // The same set-up as the first time, not what the game reached meanwhile: placed again the same way.
+        Assert.Equal(firstStart, begun.Start.StartProgress);
+        Assert.Equal(3, begun.Start.Group.Progress.Challenges[0].Level);
+    }
+
+    [Fact]
+    public void AGuestCopyWithTheLongerGameIsTakenInAndContinued()
+    {
+        // Anna and Dora have the same group; Dora played on with Carl while Anna was away.
+        var anna = Desk("Anna");
+        var carl = Desk("Carl");
+        var dora = Desk("Dora");
+        PlayEvening(anna, new[] { carl, dora }, new[] { "Anna", "Carl", "Dora" }, 4, Progress(), 1_000);
+        var annaCopy = anna.TakeChanged().Single();
+        var carlHosts = Desk("Carl", carl.TakeChanged().ToArray());
+        var doraCopy = Desk("Dora", dora.TakeChanged().ToArray());
+        carlHosts.Suggest(Keys("Carl", "Dora"));
+        PlayEvening(carlHosts, new[] { doraCopy }, new[] { "Carl", "Dora" }, 6, Progress(landscaper: 40), 3_000);
+
+        var annaHosts = Desk("Anna", annaCopy);
+        annaHosts.Suggest(Keys("Anna", "Dora"));
+        var offer = new GroupOffer(3, annaHosts.Plan, annaHosts.Selected!.Summary());
+        var sent = doraCopy.CopyFor(offer);
+        Assert.NotNull(sent);
+        Assert.True(annaHosts.TakeCopy("name:dora", sent!));
+        Assert.False(annaHosts.TakeCopy("name:dora", sent!));
+
+        var begun = annaHosts.BeginAsHost(1, new[] { Player("Anna", 4_000), Player("Dora", 4_000) }, 4_000);
+        Assert.Equal(10, begun.Restore.Count);
+        Assert.Equal(40, begun.Start.Group.Progress.Challenges[5].Progress);
+    }
+
+    [Fact]
+    public void AMemberTheHostDoesNotKnowYetBringsTheGameTheyPlayedOn()
+    {
+        // Anna, Ben and Carl play; then Carl and Dora play on without Anna; then Anna hosts Dora.
+        var anna = Desk("Anna");
+        var ben = Desk("Ben");
+        var carl = Desk("Carl");
+        PlayEvening(anna, new[] { ben, carl }, new[] { "Anna", "Ben", "Carl" }, 8, Progress(), 1_000);
+        var dora = Desk("Dora");
+        carl.Choose(carl.Current);
+        PlayEvening(carl, new[] { dora }, new[] { "Carl", "Dora" }, 8, Progress(champion: 2), 2_000);
+
+        anna.Suggest(Keys("Anna", "Ben", "Dora"));
+        Assert.False(anna.Selected!.IsMember("name:dora"));
+        var copy = dora.CopyFor(new GroupOffer(1, anna.Plan, anna.Selected.Summary()));
+        Assert.True(anna.TakeCopy("name:dora", copy!));
+        Assert.Equal(16, anna.Selected!.Open!.Moves.Count);
+        Assert.True(anna.Selected.IsMember("name:dora"));
+    }
+
+    [Fact]
+    public void CopiesOfStrangersAndOfOtherGroupsAreIgnored()
+    {
+        var anna = Desk("Anna");
+        var ben = Desk("Ben");
+        PlayEvening(anna, new[] { ben }, new[] { "Anna", "Ben" }, 3, Progress(), 1_000);
+        var longer = ben.Current!.RecordMoves(Moves(9), Progress(champion: 5), 2_000);
+
+        anna.Suggest(Keys("Anna", "Eve"));
+        Assert.Null(anna.Selected);
+        anna.SelectNext(Keys("Anna", "Eve"));
+        Assert.Equal(longer.Id, anna.Selected!.Id);
+        Assert.False(anna.TakeCopy("name:eve", longer));
+        Assert.False(anna.TakeCopy(null, longer));
+        Assert.False(anna.TakeCopy("name:ben", Sample()));
+        Assert.Equal(3, anna.Selected.Open!.Moves.Count);
+        Assert.True(anna.TakeCopy("name:ben", longer));
+        Assert.Equal(9, anna.Selected.Open!.Moves.Count);
+    }
+
+    [Fact]
+    public void TheHostStepsThroughTheGroupsAndANewOneAndKeepsTheChoice()
+    {
+        var older = Sample(moves: 2);
+        var newer = Group.New(Guid.NewGuid(), 9_000, Progress()).WithMembers(new[] { new GroupMember("name:nils", "Nils", 9_000) });
+        var desk = new GroupDesk(new[] { older, newer }, "name:nils");
+        Assert.Equal(new[] { newer.Id, older.Id }, desk.Groups.Select(g => g.Id));
+
+        var present = new[] { "name:nils", "steam:2" };
+        Assert.True(desk.Suggest(present));
+        Assert.Equal(older.Id, desk.Selected!.Id);
+        // Both have one player present; the more recent comes first, a new group last.
+        desk.SelectNext(present);
+        Assert.Null(desk.Selected);
+        Assert.Equal(GroupPlan.NewGroup, desk.Plan);
+        desk.SelectNext(present);
+        Assert.Equal(newer.Id, desk.Selected!.Id);
+        desk.SelectNext(present);
+        Assert.Equal(older.Id, desk.Selected!.Id);
+
+        // Chosen by hand: somebody joining does not change it.
+        Assert.False(desk.Suggest(new[] { "name:nils" }));
+        Assert.Equal(older.Id, desk.Selected!.Id);
+    }
+
+    [Fact]
+    public void ANewGameInsteadOfTheOpenOneDropsItButKeepsTheProgress()
+    {
+        var desk = new GroupDesk(new[] { Sample(moves: 4).RecordMoves(Moves(4), Progress(champion: 2), 1_300) }, "steam:1");
+        desk.Suggest(new[] { "steam:1", "steam:2" });
+        Assert.Equal(GroupPlan.Continue, desk.Plan);
+        desk.NewGameWanted = true;
+        Assert.Equal(GroupPlan.NewGame, desk.Plan);
+
+        var begun = desk.BeginAsHost(31, new[] { new GroupMember("steam:1", "Nils", 2_000) }, 2_000);
+        Assert.Empty(begun.Restore);
+        Assert.Equal(31, begun.Seed);
+        Assert.Equal(2, begun.Start.StartProgress.Challenges[0].Level);
+        Assert.Contains(Sample().Open!.Id, desk.Current!.Closed);
+        Assert.False(desk.NewGameWanted);
+    }
+
+    [Fact]
+    public void AFinishedGameNeverComesBackFromAnOlderCopy()
+    {
+        var anna = Desk("Anna");
+        var ben = Desk("Ben");
+        PlayEvening(anna, new[] { ben }, new[] { "Anna", "Ben" }, 5, Progress(champion: 1), 1_000);
+        var staleCopy = ben.Current!;
+
+        // Anna played the game to its end; Ben's copy still has it open.
+        anna.Finished(900, Progress(champion: 4), 1_500);
+        Assert.Null(anna.Current!.Open);
+        Assert.Equal(1, anna.Current.GamesFinished);
+        Assert.Equal(900, anna.Current.BestScore);
+
+        anna.Suggest(Keys("Anna", "Ben"));
+        Assert.Equal(GroupPlan.NewGame, anna.Plan);
+        Assert.Null(Desk("Ben", staleCopy).CopyFor(new GroupOffer(1, anna.Plan, anna.Selected!.Summary())));
+        Assert.False(anna.TakeCopy("name:ben", staleCopy));
+        Assert.Equal(GroupPlan.NewGame, anna.Plan);
+
+        // And a guest who still has it open drops it when the host's start arrives.
+        var begun = anna.BeginAsHost(8, new[] { Player("Anna", 2_000), Player("Ben", 2_000) }, 2_000);
+        var benAgain = Desk("Ben", staleCopy);
+        benAgain.BeginAsGuest(begun.Start, begun.Seed, 2_000);
+        Assert.Equal(begun.Start.GameId, benAgain.Current!.Open!.Id);
+        Assert.Contains(staleCopy.Open!.Id, benAgain.Current.Closed);
+        Assert.Equal(4, benAgain.Current.Progress.Challenges[0].Level);
+    }
+
+    [Fact]
+    public void AGuestWithoutTheSavedPlacementsRecordsItsOwnFromTheRestoredGame()
+    {
+        var anna = Desk("Anna");
+        var ben = Desk("Ben");
+        PlayEvening(anna, new[] { ben }, new[] { "Anna", "Ben" }, 4, Progress(), 1_000);
+        var again = Desk("Anna", anna.TakeChanged().ToArray());
+        again.Suggest(Keys("Anna", "Dora"));
+        again.SelectNext(Keys("Anna", "Dora"));
+        var begun = again.BeginAsHost(1, new[] { Player("Anna", 2_000), Player("Dora", 2_000) }, 2_000);
+
+        var dora = Desk("Dora");
+        dora.BeginAsGuest(begun.Start, begun.Seed, 2_000);
+        Assert.Equal(0, dora.Current!.Open!.Length);
+        Assert.True(dora.Current.Open.HasMoves);
+        Assert.Equal(begun.Start.GameId, dora.Current.Open.Id);
+        Assert.Equal(500, dora.Current.Open.Seed);
+
+        dora.Progressed(Moves(2), Progress(), 2_100);
+        Assert.Equal(2, dora.Current!.Open!.Moves.Count);
+        Assert.DoesNotContain(begun.Start.GameId, dora.Current.Closed);
+
+        // Saved as a whole file and read back: the guest could host the game itself next time.
+        Assert.True(GroupCodec.TryDecodeFile(GroupCodec.EncodeFile(dora.TakeChanged().Single()), out var read));
+        Assert.Equal(2, read!.Open!.Moves.Count);
+    }
+
+    [Fact]
+    public void TwoFilesOfTheSameGroupAreMerged()
+    {
+        var shorter = Sample(moves: 2);
+        var longer = Sample(moves: 7);
+        var desk = new GroupDesk(new[] { shorter, longer }, "steam:1");
+        Assert.Single(desk.Groups);
+        Assert.Equal(7, desk.Groups[0].Open!.Moves.Count);
+        Assert.Empty(desk.TakeChanged());
+    }
+
+    [Fact]
+    public void OnlyChangedGroupsAreSavedAndEachOnce()
+    {
+        var desk = Desk("Anna", Sample(moves: 1));
+        Assert.Empty(desk.TakeChanged());
+        desk.Suggest(Keys("Anna"));
+        desk.BeginAsHost(1, new[] { Player("Anna", 3_000) }, 3_000);
+        desk.Progressed(new List<PlacementRecord> { Move(1) }, Progress(), 3_100);
+        Assert.Single(desk.TakeChanged());
+        Assert.Empty(desk.TakeChanged());
+    }
+}

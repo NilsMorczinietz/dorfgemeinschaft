@@ -1,0 +1,113 @@
+using Dorfgemeinschaft.Net;
+
+namespace Dorfgemeinschaft.Localization;
+
+/// <summary>How a network game ended, from the local player's point of view.</summary>
+public enum OutcomeKind
+{
+    /// <summary>No game has ended yet.</summary>
+    None,
+
+    /// <summary>The landscape is finished or the agreed number of tiles is placed.</summary>
+    GameOver,
+
+    /// <summary>The local player left (the host's leaving ends the game for everyone).</summary>
+    Left,
+
+    /// <summary>The host ended the game before it was over.</summary>
+    EndedByHost,
+
+    HostLost,
+
+    /// <summary>The host removed this player because their game kept drifting.</summary>
+    KeptDrifting,
+
+    /// <summary>The host turned the connection down; see <see cref="GameOutcome.Reason"/>.</summary>
+    Rejected,
+
+    /// <summary>Something on this computer stopped the game; see <see cref="GameOutcome.Detail"/>.</summary>
+    Failed,
+}
+
+/// <summary>The end of a network game, ready to be told to the player in their language.</summary>
+public readonly struct GameOutcome
+{
+    // Null in default(GameOutcome); the properties turn that into empty text.
+    private readonly string? expected;
+    private readonly string? detail;
+
+    private GameOutcome(OutcomeKind kind, int placements, int score, RejectReason reason, string expected, string detail, bool gameSaved = false)
+    {
+        GameSaved = gameSaved;
+        Kind = kind;
+        Placements = placements;
+        Score = score;
+        Reason = reason;
+        this.expected = expected;
+        this.detail = detail;
+    }
+
+    public static GameOutcome None => default;
+
+    public OutcomeKind Kind { get; }
+
+    public int Placements { get; }
+
+    public int Score { get; }
+
+    public RejectReason Reason { get; }
+
+    /// <summary>The game ended before its end and is saved: the group can continue it.</summary>
+    public bool GameSaved { get; }
+
+    /// <summary>What the host has where this player differs (a version, a protocol number).</summary>
+    public string Expected => expected ?? string.Empty;
+
+    /// <summary>Technical detail of a failure; English, from the log.</summary>
+    public string Detail => detail ?? string.Empty;
+
+    public static GameOutcome GameOver(int placements, int score) =>
+        new GameOutcome(OutcomeKind.GameOver, placements, score, default, string.Empty, string.Empty);
+
+    public static GameOutcome Of(OutcomeKind kind) => new GameOutcome(kind, 0, 0, default, string.Empty, string.Empty);
+
+    public static GameOutcome Rejected(RejectReason reason, string expected) =>
+        new GameOutcome(OutcomeKind.Rejected, 0, 0, reason, expected, string.Empty);
+
+    public static GameOutcome Failed(string detail) => new GameOutcome(OutcomeKind.Failed, 0, 0, default, string.Empty, detail);
+
+    /// <summary>The same outcome, with the note that the group can continue the game.</summary>
+    public GameOutcome WithSavedGame() => new GameOutcome(Kind, Placements, Score, Reason, Expected, Detail, gameSaved: true);
+
+    /// <summary>One or two sentences for the player; empty for <see cref="OutcomeKind.None"/>.</summary>
+    public string Describe(UiLanguage language) =>
+        GameSaved && Kind != OutcomeKind.None && Kind != OutcomeKind.GameOver
+            ? What(language) + " " + UiStrings.Get(language, UiText.OutcomeGameSaved)
+            : What(language);
+
+    private string What(UiLanguage language) => Kind switch
+    {
+        OutcomeKind.None => string.Empty,
+        OutcomeKind.GameOver => UiStrings.Format(language, UiText.OutcomeGameOver, Placements, Score),
+        OutcomeKind.Left => UiStrings.Get(language, UiText.OutcomeLeft),
+        OutcomeKind.EndedByHost => UiStrings.Get(language, UiText.OutcomeEndedByHost),
+        OutcomeKind.HostLost => UiStrings.Get(language, UiText.OutcomeHostLost),
+        OutcomeKind.KeptDrifting => UiStrings.Get(language, UiText.OutcomeKeptDrifting),
+        OutcomeKind.Rejected => Rejection(language, Reason, Expected),
+        _ => UiStrings.Format(language, UiText.OutcomeFailed, Detail),
+    };
+
+    /// <summary>Why the host turned this player away, and what the host has instead.</summary>
+    public static string Rejection(UiLanguage language, RejectReason reason, string expected) => reason switch
+    {
+        RejectReason.ProtocolMismatch => UiStrings.Format(language, UiText.RejectProtocol, expected),
+        RejectReason.ModVersionMismatch => UiStrings.Format(language, UiText.RejectModVersion, expected),
+        RejectReason.GameVersionMismatch => UiStrings.Format(language, UiText.RejectGameVersion, expected),
+        RejectReason.GameFull => UiStrings.Get(language, UiText.RejectFull),
+        RejectReason.GameAlreadyRunning => UiStrings.Get(language, UiText.RejectRunning),
+        RejectReason.GameContentMismatch => UiStrings.Get(language, UiText.RejectContent),
+        RejectReason.GameKeepsDiverging => UiStrings.Get(language, UiText.OutcomeKeptDrifting),
+        RejectReason.NotInvited => UiStrings.Get(language, UiText.RejectNotInvited),
+        _ => UiStrings.Format(language, UiText.OutcomeFailed, reason.ToString()),
+    };
+}

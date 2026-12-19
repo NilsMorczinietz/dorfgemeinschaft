@@ -1,0 +1,81 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace Dorfgemeinschaft.Plugin.Ui;
+
+/// <summary>
+/// The mod's own images, embedded in the plugin assembly (made by tools/make-github-icon.py in the
+/// style of the game's menu icons). Loaded once; null if an image cannot be read.
+/// </summary>
+internal static class ModSprites
+{
+    /// <summary>GitHub button: hexagon outline with the Octocat (like the game's icons at rest).</summary>
+    public const string GitHubNormal = "github-normal";
+
+    /// <summary>GitHub button under the pointer: filled hexagon, Octocat cut out.</summary>
+    public const string GitHubHover = "github-hover";
+
+    /// <summary>Back of a face-down tile in shared games (tools/make-tile-back.py), a texture for the board.</summary>
+    public const string TileBack = "tile-back";
+
+    private static readonly Dictionary<string, Sprite?> Loaded = new Dictionary<string, Sprite?>(StringComparer.Ordinal);
+
+    public static Sprite? Get(string name)
+    {
+        if (Loaded.TryGetValue(name, out var known))
+        {
+            return known;
+        }
+
+        var sprite = Load(name);
+        Loaded[name] = sprite;
+        return sprite;
+    }
+
+    /// <summary>An image as a texture with mipmaps, for the board (not cached: callers keep it).</summary>
+    public static Texture2D? Texture(string name) => Read(name, mipmaps: true);
+
+    private static Sprite? Load(string name)
+    {
+        var texture = Read(name, mipmaps: false);
+        if (texture == null)
+        {
+            return null;
+        }
+
+        var sprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f), 100f);
+        sprite.name = texture.name;
+        sprite.hideFlags = HideFlags.HideAndDontSave;
+        return sprite;
+    }
+
+    private static Texture2D? Read(string name, bool mipmaps)
+    {
+        using var stream = typeof(ModSprites).Assembly.GetManifestResourceStream("Dorfgemeinschaft." + name + ".png");
+        if (stream == null)
+        {
+            Plugin.Log.LogWarning($"Image '{name}' is missing from the plugin.");
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, mipmaps)
+        {
+            name = Plugin.Name + "_" + name,
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp,
+            hideFlags = HideFlags.HideAndDontSave,
+        };
+        if (!ImageConversion.LoadImage(texture, buffer.ToArray(), markNonReadable: true))
+        {
+            Plugin.Log.LogWarning($"Image '{name}' could not be read.");
+            UnityEngine.Object.Destroy(texture);
+            return null;
+        }
+
+        return texture;
+    }
+}

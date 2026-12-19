@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.sln text eol=crlf
+*.dll binary
+# Windows PowerShell 5.1 and cmd.exe read these files: CRLF (scripts also carry a UTF-8 BOM, see .editorconfig).
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary
+*.webp binary

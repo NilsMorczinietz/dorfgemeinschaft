@@ -1,0 +1,8 @@
+# Only the CI actions: the NuGet packages are pinned on purpose (BepInEx, HarmonyX and the Unity references must
+# match what the game and its mod loader ship), so they are updated by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

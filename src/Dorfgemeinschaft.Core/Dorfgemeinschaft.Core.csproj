@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Game-independent logic: protocol, serialization, host/client state machines.
+       Must never reference Unity or game assemblies, so it stays unit-testable and CI-buildable. -->
+  <PropertyGroup>
+    <!-- net472 for the game (its Mono has no netstandard.dll facade), net10.0 for the unit tests. -->
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
+    <RootNamespace>Dorfgemeinschaft</RootNamespace>
+  </PropertyGroup>
+</Project>

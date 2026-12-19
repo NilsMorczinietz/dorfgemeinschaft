@@ -1,0 +1,152 @@
+DORFGEMEINSCHAFT - Koop-Mehrspieler für Dorfromantik
+====================================================
+
+Inoffizielle Mod: Bis zu vier Spieler bauen reihum an einer gemeinsamen
+Landschaft, verbunden über Steam. Nicht von Toukana Interactive; bitte Fehler
+der Mod nicht dem Spielestudio melden.
+
+English: see README.txt.
+
+
+VORAUSSETZUNGEN
+---------------
+- Windows 10 (ab Version 1803) oder Windows 11
+- Dorfromantik über Steam, Version 1.2.3.3
+- Jeder Mitspieler installiert die Mod in derselben Version.
+- Internet für das einmalige Einrichten (etwa 0,7 GB, siehe unten)
+
+
+INSTALLIEREN
+------------
+1. Dorfromantik schließen.
+2. Die ZIP-Datei ganz entpacken (Rechtsklick > "Alle extrahieren").
+3. Im entpackten Ordner "Install.cmd" doppelklicken. Im Fenster zeigt der
+   Installer, was er einrichtet; "Installieren" startet.
+
+Falls Windows "Der Computer wurde durch Windows geschützt" meldet: "Weitere
+Informationen" > "Trotzdem ausführen". Liegt das Spiel in einem geschützten
+Ordner, fragt Windows nach Administratorrechten.
+
+Der Installer
+- findet das Spiel über Steam und prüft, dass es zur Mod passt,
+- lädt den Mod-Lader BepInEx 5.4.23.6 von GitHub,
+- lädt einmalig vollständige .NET-Bibliotheken direkt von Unity
+  (download.unity3d.com, etwa 0,7 GB). Das Spiel enthält sie nur gekürzt,
+  BepInEx braucht sie vollständig, und weitergeben dürfen wir sie nicht.
+- prüft jede geladene Datei per SHA-256, bevor er etwas im Spielordner ändert,
+- legt die Verknüpfung "Dorfromantik - Mehrspieler" im Startmenü und auf dem
+  Desktop an,
+- trägt in Steam die Startoption -dorf-multiplayer ein (Häkchen "Aus Steam
+  immer im Mehrspielermodus starten"), damit Dorfromantik auch ganz normal aus
+  Steam heraus im Mehrspielermodus startet. Steam speichert seine
+  Einstellungen erst beim Beenden; läuft es, schließt der Installer es dafür
+  kurz und startet es wieder.
+
+Andere Ordner als den Spielordner (dort nur "BepInEx" und vier Dateien des
+Mod-Laders) und %LOCALAPPDATA%\Dorfgemeinschaft fasst er nicht an; in den
+Steam-Einstellungen ändert er nur diese eine Startoption (die Datei sichert er
+vorher als localconfig.vdf.dorfgemeinschaft-backup).
+
+Mit der Startoption nutzt das Spiel immer das Mehrspieler-Profil; die normalen
+Spielstände bleiben unberührt, werden dann aber nicht angezeigt. Wer wieder
+allein im normalen Profil spielen will, entfernt die Startoption in Steam
+(Dorfromantik > Eigenschaften > Startoptionen) oder lässt das Häkchen beim
+Installieren weg und startet den Mehrspieler über die Verknüpfung.
+
+
+SPIELEN
+-------
+Gastgeber:
+1. Dorfromantik aus Steam starten (oder über "Dorfromantik - Mehrspieler").
+2. Im Hauptmenü am rechten Rand "Mehrspieler" wählen.
+3. Eine Gruppe anklicken (oder mit "+" eine neue gründen), dann
+   "Freunde einladen" (Steam-Overlay) und Freunde wählen.
+4. Sind alle da: "Spiel starten" (bzw. "Weiterspielen" oder "Neue Partie").
+
+Eingeladene:
+- Einladung in Steam annehmen, während das Spiel geschlossen ist; es startet
+  dann von selbst im Mehrspielermodus. Läuft das Spiel schon, muss es im
+  Mehrspielermodus gestartet worden sein (aus Steam mit der Startoption oder
+  über die Verknüpfung "Dorfromantik - Mehrspieler").
+- Mitglieder einer Gruppe brauchen keine Einladung: Steht auf ihrer Karte
+  "Offen bei ...", genügt ein Klick darauf.
+
+Im Spiel:
+- Wer dran ist, legt; die anderen sehen das Plättchen live mitwandern.
+- Namen oben anklicken: die Karte springt zu diesem Spieler.
+- Taste G: die Stelle unter der Maus kurz für alle markieren (Ping).
+- Der Stapel ist verdeckt: Man sieht nur das Plättchen in der Hand, die
+  anderen liegen mit der Rückseite nach oben.
+- Gelegt ist gelegt: Rückgängig gibt es im Mehrspieler nicht.
+- Wer die Verbindung verliert, kann wieder eingeladen werden und holt auf.
+
+Gruppen:
+Jede Runde aus Freunden ist eine Gruppe mit eigenem Fortschritt. Auf dem
+Mehrspieler-Bildschirm stehen die Gruppen als Karten: "+" gründet eine neue
+(mit Namen), ein Klick auf eine Karte eröffnet mit ihr. Die Karte zeigt das
+Brett der letzten Partie. Was ihr gemeinsam freischaltet, gilt ab der
+nächsten Partie für alle in der Gruppe. Eine offene Partie lässt sich an
+einem anderen Abend fortsetzen, auch wenn jemand fehlt oder neu dazukommt.
+In der Lobby zeigt "Freischaltungen" (bzw. der Bildschirm "Belohnungen") den
+Stand der gewählten Gruppe.
+
+An einen Tisch kommen nur Mitglieder der Gruppe und Steam-Freunde des Hosts.
+
+Die Partie beginnt erst, wenn der Host sie startet. Solange zeigt das Brett
+einen Hinweis; allein spielen geht nach "Lobby verlassen".
+
+Ohne die Startoption gestartet bleibt Dorfromantik wie gewohnt. Der
+Mehrspielermodus läuft auf einem eigenen Profil: eure Spielstände,
+Freischaltungen, Erfolge und Bestenlisten bleiben unberührt.
+
+
+AKTUALISIEREN
+-------------
+Alle Mitspieler brauchen dieselbe Version. Ist eine neue erschienen, zeigt der
+Mehrspieler-Bildschirm das an; "Jetzt aktualisieren" lädt sie, prüft sie
+(Signatur des Projekts und Prüfsumme), installiert sie und startet das Spiel
+neu. Bis dahin lassen sich keine Spiele eröffnen oder beitreten. Von Hand: neue
+Version entpacken und deren "Install.cmd" starten. Gruppen bleiben erhalten.
+
+Die Mod fragt dafür im Mehrspielermodus bei GitHub nach der neuesten Version
+(zwei kleine Textdateien). Abschalten: Check = false unter [Updates] in
+<Spielordner>\BepInEx\config\dorfgemeinschaft.cfg.
+
+
+ENTFERNEN
+---------
+"Uninstall.cmd" doppelklicken und "Entfernen" wählen. Die Mod, die
+Verknüpfungen und die Startoption in Steam verschwinden; BepInEx ebenfalls,
+wenn dieser Installer es eingerichtet hat und keine andere Mod es nutzt. Der
+Gruppenfortschritt wird nach
+%LOCALAPPDATA%\Dorfgemeinschaft\saved-groups gesichert und bei der nächsten
+Installation wiederhergestellt.
+
+
+HILFE BEI PROBLEMEN
+-------------------
+- "Diese Spielversion nutzt Unity ...": Das Spiel wurde aktualisiert. Auf eine
+  neue Version der Mod warten.
+- Der Reiter "Mehrspieler" fehlt: Spiel im Mehrspielermodus starten (aus
+  Steam mit der Startoption -dorf-multiplayer oder über die Verknüpfung).
+- Ein Mitspieler kann nicht beitreten: Alle brauchen dieselbe Version von
+  Dorfromantik und der Mod; die Meldung im Spiel nennt den Grund.
+- Das Update startet nicht: neue Version von der Release-Seite laden
+  ("Was ist neu?") und deren Install.cmd starten.
+- Protokolle: %LOCALAPPDATA%\Dorfgemeinschaft\installer.log (Installer),
+  update.log (Update) und
+  <Spielordner>\BepInEx\LogOutput.log (Mod).
+- "Dateien überprüfen" in Steam entfernt die Mod nicht; dafür Uninstall.cmd.
+
+
+PRÜFSUMMEN
+----------
+SHA256SUMS.txt listet die Prüfsumme jeder Datei dieses Pakets; der Installer
+prüft sie vor dem Start. Die Prüfsumme der ZIP-Datei steht auf der
+Release-Seite neben dem Download.
+
+
+LIZENZ
+------
+MIT, siehe LICENSE.txt. Hinweise zu fremder Software: THIRD-PARTY-NOTICES.txt.
+Dorfromantik ist eine Marke von Toukana Interactive.

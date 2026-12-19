@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dorfgemeinschaft.Recording;
+
+namespace Dorfgemeinschaft.Groups;
+
+/// <summary>
+/// The groups of one computer and what happens to them around a network game: which group the
+/// host plays with, what guests send and take over, and what every player saves while the game
+/// runs. No storage and no game: the plugin loads the groups, saves what <see cref="TakeChanged"/>
+/// names and reports the game's progress.
+/// </summary>
+public sealed class GroupDesk
+{
+    private readonly Dictionary<Guid, Group> groups = new Dictionary<Guid, Group>();
+    private readonly HashSet<Guid> changed = new HashSet<Guid>();
+    private readonly string ownKey;
+    private Guid? selectedId;
+
+    public GroupDesk(IEnumerable<Group> stored, string ownKey)
+    {
+        this.ownKey = ownKey ?? throw new ArgumentNullException(nameof(ownKey));
+        foreach (var group in stored ?? throw new ArgumentNullException(nameof(stored)))
+        {
+            // Two files of the same group (a copied folder): both count.
+            groups[group.Id] = groups.TryGetValue(group.Id, out var known) ? Group.Merge(known, group) : group;
+        }
+    }
+
+    /// <summary>Every group of this computer, the most recently played first.</summary>
+    public IReadOnlyList<Group> Groups => groups.Values.OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Id).ToList();
+
+    /// <summary>Host: the group the next game is played with; null for a new group.</summary>
+    public Group? Selected => selectedId.HasValue && groups.TryGetValue(selectedId.Value, out var group) ? group : null;
+
+    /// <summary>Host: true once the player picked a group; from then on the lobby no longer suggests one.</summary>
+    public bool ChoseManually { get; private set; }
+
+    /// <summary>Host: the players chose a new game although the group has an open one (which is then dropped).</summary>
+    public bool NewGameWanted { get; set; }
+
+    /// <summary>Host: what the next game will be.</summary>
+    public GroupPlan Plan =>
+        Selected is not { } group ? GroupPlan.NewGroup
+        : group.Open is { HasMoves: true } && !NewGameWanted ? GroupPlan.Continue
+        : GroupPlan.NewGame;
+
+    /// <summary>The group of the running (or last) game; null before the first.</summary>
+    public Group? Current => currentId.HasValue && groups.TryGetValue(currentId.Value, out var group) ? group : null;
+
+    private Guid? currentId;
+
+    public Group? Find(Guid id) => groups.TryGetValue(id, out var group) ? group : null;
+
+    /// <summary>Groups changed since the last call: the ones to save.</summary>
+    public IReadOnlyList<Group> TakeChanged()
+    {
+        var result = changed.Where(groups.ContainsKey).Select(id => groups[id]).ToList();
+        changed.Clear();
+        return result;
+    }
+
+    /// <summary>Host: proposes the group that fits the players present, unless the player chose one.</summary>
+    /// <returns>True when the selection changed.</returns>
+    public bool Suggest(IReadOnlyCollection<string> present)
+    {
+        if (ChoseManually)
+        {
+            return false;
+        }
+
+        return Select(GroupChooser.Suggest(groups.Values, present, ownKey)?.Id);
+    }
+
+    /// <summary>Host: plays with this group (null: a new one) whoever comes.</summary>
+    public void Choose(Group? group)
+    {
+        ChoseManually = true;
+        Select(group?.Id);
+    }
+
+    /// <summary>Host: the next choice in line (groups with the most players present first, then a new group).</summary>
+    public void SelectNext(IReadOnlyCollection<string> present)
+    {
+        var order = GroupChooser.Rank(groups.Values, present).Select(g => (Guid?)g.Id).Concat(new Guid?[] { null }).ToList();
+        var index = order.IndexOf(selectedId);
+        ChoseManually = true;
+        Select(order[(index + 1) % order.Count]);
+    }
+
+    /// <summary>
+    /// Host: takes in a guest's copy of the selected group. Only a member's copy counts (a member
+    /// in the host's copy, or in the guest's own one: somebody who played on with others of the
+    /// group meanwhile); a player who never played with the group cannot bring anything into it.
+    /// </summary>
+    /// <returns>True when the selected group changed (offer it again).</returns>
+    public bool TakeCopy(string? key, Group copy)
+    {
+        var selected = Selected;
+        if (copy == null || selected == null || copy.Id != selected.Id || !(selected.IsMember(key) || copy.IsMember(key)))
+        {
+            return false;
+        }
+
+        if (Group.AddsNothing(selected.Summary(), copy))
+        {
+            return false;
+        }
+
+        Put(Group.Merge(selected, copy));
+        return true;
+    }
+
+    /// <summary>
+    /// Host: the game begins with the selected group (a new one if none) and these players. Says
+    /// with which seed and progress everyone sets up the game and which placements are placed again.
+    /// </summary>
+    public GroupGameStart BeginAsHost(int newSeed, IReadOnlyList<GroupMember> players, long now)
+    {
+        var group = (Selected ?? Group.New(Guid.NewGuid(), now, GroupProgress.Empty)).WithMembers(players ?? throw new ArgumentNullException(nameof(players)));
+        GroupGameStart begun;
+        if (Plan == GroupPlan.Continue)
+        {
+            var open = group.Open!;
+            group = group.StartGame(open.Id, open.Seed, open.StartProgress, now);
+            begun = new GroupGameStart(new GroupStart(group.Summary(), open.Id, open.StartProgress, open.Moves.Count), open.Seed, open.Moves);
+        }
+        else
+        {
+            var gameId = Guid.NewGuid();
+            var startProgress = group.Progress;
+            group = group.StartGame(gameId, newSeed, startProgress, now);
+            begun = new GroupGameStart(new GroupStart(group.Summary(), gameId, startProgress, 0), newSeed, Array.Empty<PlacementRecord>());
+        }
+
+        Put(group);
+        currentId = group.Id;
+        selectedId = group.Id;
+        NewGameWanted = false;
+        return begun;
+    }
+
+    /// <summary>Guest: the own copy of the offered group, if it holds anything the host's lacks; else null.</summary>
+    public Group? CopyFor(GroupOffer offer)
+    {
+        var mine = offer?.Group != null ? Find(offer.Group.Id) : null;
+        return mine != null && !Group.AddsNothing(offer!.Group!, mine) ? mine : null;
+    }
+
+    /// <summary>Guest: the host started a game (or this player rebuilds it); the own copy follows the host's.</summary>
+    public void BeginAsGuest(GroupStart start, int seed, long now)
+    {
+        if (start == null)
+        {
+            throw new ArgumentNullException(nameof(start));
+        }
+
+        var known = Find(start.Group.Id);
+        var group = known != null ? known.TakeOver(start.Group) : start.Group;
+
+        // The host's summary names the open game without its placements; this copy records its own.
+        if (group.Open != null && !group.Open.HasMoves)
+        {
+            group = group.DiscardOpenGame();
+        }
+
+        Put(group.StartGame(start.GameId, seed, start.StartProgress, now));
+        currentId = group.Id;
+    }
+
+    /// <summary>Somebody new took a seat in the running game.</summary>
+    public void UpdateMembers(IEnumerable<GroupMember> members)
+    {
+        if (Current is { } group)
+        {
+            var updated = group.WithMembers(members);
+            if (!updated.Members.SequenceEqual(group.Members, MemberComparer.Instance))
+            {
+                Put(updated);
+            }
+        }
+    }
+
+    /// <summary>The game went on: saves its placements and the progress reached so far.</summary>
+    public void Progressed(IReadOnlyList<PlacementRecord> placements, GroupProgress reached, long now)
+    {
+        if (Current is { Open: not null } group)
+        {
+            Put(group.RecordMoves(placements, reached, now));
+        }
+    }
+
+    /// <summary>The landscape is complete: the game is closed, what it unlocked stays.</summary>
+    public void Finished(int score, GroupProgress reached, long now)
+    {
+        if (Current is { Open: not null } group)
+        {
+            Put(group.FinishGame(score, reached, now));
+        }
+    }
+
+    /// <summary>A group as it was saved (or as it came from elsewhere): stored and saved.</summary>
+    public void Put(Group group)
+    {
+        groups[(group ?? throw new ArgumentNullException(nameof(group))).Id] = group;
+        changed.Add(group.Id);
+    }
+
+    private bool Select(Guid? id)
+    {
+        if (selectedId == id)
+        {
+            return false;
+        }
+
+        selectedId = id;
+        NewGameWanted = false;
+        return true;
+    }
+
+    private sealed class MemberComparer : IEqualityComparer<GroupMember>
+    {
+        public static readonly MemberComparer Instance = new MemberComparer();
+
+        public bool Equals(GroupMember? x, GroupMember? y) =>
+            x != null && y != null && x.Key == y.Key && x.Name == y.Name && x.LastPlayed == y.LastPlayed;
+
+        public int GetHashCode(GroupMember obj) => obj.Key.GetHashCode();
+    }
+}
+
+/// <summary>How the host starts a group game: what everyone is told, the seed, and the placements to place again.</summary>
+public sealed class GroupGameStart
+{
+    public GroupGameStart(GroupStart start, int seed, IReadOnlyList<PlacementRecord> restore)
+    {
+        Start = start ?? throw new ArgumentNullException(nameof(start));
+        Seed = seed;
+        Restore = restore ?? throw new ArgumentNullException(nameof(restore));
+    }
+
+    public GroupStart Start { get; }
+
+    public int Seed { get; }
+
+    public IReadOnlyList<PlacementRecord> Restore { get; }
+}

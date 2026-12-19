@@ -1,0 +1,502 @@
+using System;
+using System.Collections.Generic;
+using Dorfgemeinschaft.Net;
+using Dorfgemeinschaft.Recording;
+
+namespace Dorfgemeinschaft.Groups;
+
+/// <summary>What the host plans for the game in the lobby.</summary>
+public enum GroupPlan
+{
+    /// <summary>A new group, starting without anything unlocked.</summary>
+    NewGroup,
+
+    /// <summary>A new game in an existing group.</summary>
+    NewGame,
+
+    /// <summary>The group's open game is continued.</summary>
+    Continue,
+}
+
+/// <summary>The host's choice in the lobby, shown to everyone: which group, and whether its open game goes on.</summary>
+public sealed class GroupOffer
+{
+    public GroupOffer(int number, GroupPlan plan, Group? group)
+    {
+        if (number < 0 || (plan == GroupPlan.NewGroup) != (group == null) || (plan == GroupPlan.Continue && group?.Open == null))
+        {
+            throw new ArgumentException("Invalid offer.");
+        }
+
+        Number = number;
+        Plan = plan;
+        Group = group;
+    }
+
+    /// <summary>Counts up with every new offer, so answers to an old one can be told apart.</summary>
+    public int Number { get; }
+
+    public GroupPlan Plan { get; }
+
+    /// <summary>A summary of the group (without the placements of its open game); null for a new group.</summary>
+    public Group? Group { get; }
+}
+
+/// <summary>What everyone sets the game up with: the group, the game's id and the progress it starts from.</summary>
+public sealed class GroupStart
+{
+    public GroupStart(Group group, Guid gameId, GroupProgress startProgress, int movesToRestore)
+    {
+        if (gameId == Guid.Empty || movesToRestore < 0 || movesToRestore > OpenGame.MaxMoves)
+        {
+            throw new ArgumentException("Invalid start.");
+        }
+
+        Group = group ?? throw new ArgumentNullException(nameof(group));
+        GameId = gameId;
+        StartProgress = startProgress ?? throw new ArgumentNullException(nameof(startProgress));
+        MovesToRestore = movesToRestore;
+    }
+
+    /// <summary>A summary of the group: members, progress, finished games, statistics.</summary>
+    public Group Group { get; }
+
+    public Guid GameId { get; }
+
+    /// <summary>Progress at the beginning of this game; everyone's game is set up with exactly this.</summary>
+    public GroupProgress StartProgress { get; }
+
+    /// <summary>Placements of a continued game the host places again before anyone's turn.</summary>
+    public int MovesToRestore { get; }
+}
+
+/// <summary>
+/// Binary format of group files and of the group data sent in parts over the network. Every count
+/// and value is bounded; decoding never throws and rejects anything malformed. Never the game's
+/// own save format.
+/// </summary>
+public static class GroupCodec
+{
+    /// <summary>Largest group file or network document.</summary>
+    public const int MaxDocumentBytes = 256 * 1024;
+
+    /// <summary>Version 2 added the group's title; files of version 1 (no title) are still read.</summary>
+    public const int FileVersion = 2;
+
+    private const int FirstFileVersion = 1;
+
+    private static readonly byte[] FileMagic = { (byte)'D', (byte)'G', (byte)'R', (byte)'P' };
+
+    public static byte[] EncodeFile(Group group)
+    {
+        var body = Document(w => WriteGroup(w, group ?? throw new ArgumentNullException(nameof(group)), withMoves: true));
+        var w = new PacketWriter(body.Length + 32);
+        foreach (var b in FileMagic)
+        {
+            w.WriteByte(b);
+        }
+
+        w.WriteInt32(FileVersion);
+        w.WriteBytes(body);
+        w.WriteInt32(Checksum(body));
+        return w.ToArray();
+    }
+
+    public static bool TryDecodeFile(byte[]? data, out Group? group)
+    {
+        group = null;
+        if (data == null || data.Length > MaxDocumentBytes + 64)
+        {
+            return false;
+        }
+
+        var r = new PacketReader(data);
+        foreach (var expected in FileMagic)
+        {
+            if (!r.TryReadByte(out var b) || b != expected)
+            {
+                return false;
+            }
+        }
+
+        if (!r.TryReadInt32(out var version) || version < FirstFileVersion || version > FileVersion || !r.TryReadBytes(MaxDocumentBytes, out var body)
+            || !r.TryReadInt32(out var checksum) || !r.AtEnd || checksum != Checksum(body))
+        {
+            return false;
+        }
+
+        return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2), out group);
+    }
+
+    public static byte[] EncodeOffer(GroupOffer offer) => Document(w =>
+    {
+        w.WriteInt32((offer ?? throw new ArgumentNullException(nameof(offer))).Number);
+        w.WriteByte((byte)offer.Plan);
+        if (offer.Group != null)
+        {
+            WriteGroup(w, offer.Group, withMoves: false);
+        }
+    });
+
+    public static bool TryDecodeOffer(byte[]? data, out GroupOffer? offer) => TryDecode(data, r =>
+    {
+        if (!r.TryReadInt32(out var number) || number < 0 || !r.TryReadByte(out var plan) || plan > (byte)GroupPlan.Continue)
+        {
+            return null;
+        }
+
+        Group? group = null;
+        if ((GroupPlan)plan != GroupPlan.NewGroup && (group = ReadGroup(r, withMoves: false)) == null)
+        {
+            return null;
+        }
+
+        return new GroupOffer(number, (GroupPlan)plan, group);
+    }, out offer);
+
+    /// <summary>A guest's full copy, in answer to the offer with this number.</summary>
+    public static byte[] EncodeCopy(int offerNumber, Group group) => Document(w =>
+    {
+        w.WriteInt32(offerNumber);
+        WriteGroup(w, group ?? throw new ArgumentNullException(nameof(group)), withMoves: true);
+    });
+
+    public static bool TryDecodeCopy(byte[]? data, out int offerNumber, out Group? group)
+    {
+        var number = -1;
+        var ok = TryDecode(data, r => r.TryReadInt32(out number) && number >= 0 ? ReadGroup(r, withMoves: true) : null, out group);
+        offerNumber = ok ? number : -1;
+        return ok;
+    }
+
+    public static byte[] EncodeStart(GroupStart start) => Document(w =>
+    {
+        WriteGroup(w, (start ?? throw new ArgumentNullException(nameof(start))).Group, withMoves: false);
+        WriteGuid(w, start.GameId);
+        WriteProgress(w, start.StartProgress);
+        w.WriteInt32(start.MovesToRestore);
+    });
+
+    public static bool TryDecodeStart(byte[]? data, out GroupStart? start) => TryDecode(data, r =>
+    {
+        var group = ReadGroup(r, withMoves: false);
+        return group != null && TryReadGuid(r, out var gameId) && ReadProgress(r) is { } progress
+            && r.TryReadInt32(out var restore) && restore >= 0 && restore <= OpenGame.MaxMoves
+            ? new GroupStart(group, gameId, progress, restore) : null;
+    }, out start);
+
+    /// <summary>The members after somebody new took a seat in the running game.</summary>
+    public static byte[] EncodeMembers(IReadOnlyList<GroupMember> members) => Document(w => WriteMembers(w, members ?? throw new ArgumentNullException(nameof(members))));
+
+    public static bool TryDecodeMembers(byte[]? data, out IReadOnlyList<GroupMember>? members) =>
+        TryDecode(data, r => (IReadOnlyList<GroupMember>?)ReadMembers(r), out members);
+
+    private static byte[] Document(Action<PacketWriter> write)
+    {
+        var w = new PacketWriter(MaxDocumentBytes);
+        write(w);
+        return w.ToArray();
+    }
+
+    private static bool TryDecode<T>(byte[]? data, Func<PacketReader, T?> read, out T? value)
+        where T : class
+    {
+        value = null;
+        if (data == null || data.Length > MaxDocumentBytes)
+        {
+            return false;
+        }
+
+        var r = new PacketReader(data);
+        try
+        {
+            value = read(r);
+        }
+        catch (ArgumentException)
+        {
+            // A value the model refuses (a duplicate, an inconsistent count): the data is malformed.
+            value = null;
+        }
+
+        if (value != null && !r.AtEnd)
+        {
+            value = null;
+        }
+
+        return value != null;
+    }
+
+    private static int Checksum(byte[] body)
+    {
+        var hash = new StateHash();
+        foreach (var b in body)
+        {
+            hash.Add(b);
+        }
+
+        return hash.Value;
+    }
+
+    private static void WriteGuid(PacketWriter w, Guid id) => w.WriteBytes(id.ToByteArray());
+
+    private static bool TryReadGuid(PacketReader r, out Guid id)
+    {
+        id = Guid.Empty;
+        if (!r.TryReadBytes(16, out var bytes) || bytes.Length != 16)
+        {
+            return false;
+        }
+
+        id = new Guid(bytes);
+        return id != Guid.Empty;
+    }
+
+    private static void WriteProgress(PacketWriter w, GroupProgress progress)
+    {
+        w.WriteInt32(progress.Rewards.Count);
+        foreach (var entry in progress.Rewards)
+        {
+            w.WriteString(entry.Key);
+            w.WriteByte((byte)entry.Value);
+        }
+
+        w.WriteInt32(progress.Challenges.Count);
+        foreach (var entry in progress.Challenges)
+        {
+            w.WriteInt32(entry.Key);
+            w.WriteInt32(entry.Value.Level);
+            w.WriteInt32(entry.Value.Progress);
+        }
+    }
+
+    private static GroupProgress? ReadProgress(PacketReader r)
+    {
+        if (!r.TryReadInt32(out var rewardCount) || rewardCount < 0 || rewardCount > GroupProgress.MaxRewards)
+        {
+            return null;
+        }
+
+        var rewards = new List<KeyValuePair<string, int>>(rewardCount);
+        for (var i = 0; i < rewardCount; i++)
+        {
+            if (!r.TryReadString(out var id) || !r.TryReadByte(out var state))
+            {
+                return null;
+            }
+
+            rewards.Add(new KeyValuePair<string, int>(id, state));
+        }
+
+        if (!r.TryReadInt32(out var challengeCount) || challengeCount < 0 || challengeCount > GroupProgress.MaxChallenges)
+        {
+            return null;
+        }
+
+        var challenges = new List<KeyValuePair<int, ChallengeProgress>>(challengeCount);
+        for (var i = 0; i < challengeCount; i++)
+        {
+            if (!r.TryReadInt32(out var id) || !r.TryReadInt32(out var level) || !r.TryReadInt32(out var progress))
+            {
+                return null;
+            }
+
+            challenges.Add(new KeyValuePair<int, ChallengeProgress>(id, new ChallengeProgress(level, progress)));
+        }
+
+        // The constructor refuses out-of-range values and repeated ids.
+        return new GroupProgress(rewards, challenges);
+    }
+
+    private static void WriteMembers(PacketWriter w, IReadOnlyList<GroupMember> members)
+    {
+        w.WriteByte((byte)members.Count);
+        foreach (var member in members)
+        {
+            w.WriteString(member.Key);
+            w.WriteString(member.Name);
+            w.WriteInt64(member.LastPlayed);
+        }
+    }
+
+    private static List<GroupMember>? ReadMembers(PacketReader r)
+    {
+        if (!r.TryReadByte(out var count) || count > Group.MaxMembers)
+        {
+            return null;
+        }
+
+        var members = new List<GroupMember>(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (!r.TryReadString(out var key) || !Group.IsPlayerKey(key) || !r.TryReadString(out var name)
+                || !r.TryReadInt64(out var lastPlayed) || lastPlayed < 0)
+            {
+                return null;
+            }
+
+            members.Add(new GroupMember(key, name, lastPlayed));
+        }
+
+        return members;
+    }
+
+    private static void WriteMove(PacketWriter w, PlacementRecord move)
+    {
+        w.WriteInt32(move.Index);
+        w.WriteInt32(move.Q);
+        w.WriteInt32(move.R);
+        w.WriteByte((byte)move.Rotation);
+        w.WriteInt32(move.TileSeed);
+        w.WriteBool(move.IsQuestTile);
+        w.WriteBool(move.PlacedByPlayer);
+        w.WriteInt32(move.Score);
+        w.WriteInt32(move.StackHeight);
+        w.WriteInt32(move.GeneratedTiles);
+        w.WriteInt32(move.QuestState);
+    }
+
+    private static bool TryReadMove(PacketReader r, out PlacementRecord move)
+    {
+        move = default;
+        if (!r.TryReadInt32(out var index) || index < 0
+            || !r.TryReadInt32(out var q) || Math.Abs((long)q) > MessageCodec.MaxCoordinate
+            || !r.TryReadInt32(out var row) || Math.Abs((long)row) > MessageCodec.MaxCoordinate
+            || !r.TryReadByte(out var rotation) || rotation > RecordingFormat.MaxRotation
+            || !r.TryReadInt32(out var tileSeed) || !r.TryReadBool(out var quest) || !r.TryReadBool(out var byPlayer)
+            || !r.TryReadInt32(out var score) || !r.TryReadInt32(out var stack) || stack < 0
+            || !r.TryReadInt32(out var generated) || generated < 0 || !r.TryReadInt32(out var questState))
+        {
+            return false;
+        }
+
+        move = new PlacementRecord(index, q, row, rotation, tileSeed, quest, byPlayer, score, stack, generated, questState);
+        return true;
+    }
+
+    private static void WriteGroup(PacketWriter w, Group group, bool withMoves)
+    {
+        WriteGuid(w, group.Id);
+        w.WriteInt64(group.Created);
+        w.WriteInt64(group.LastPlayed);
+        WriteMembers(w, group.Members);
+        WriteProgress(w, group.Progress);
+        w.WriteBool(group.Open != null);
+        if (group.Open is { } open)
+        {
+            WriteGuid(w, open.Id);
+            w.WriteInt32(open.Seed);
+            WriteProgress(w, open.StartProgress);
+            w.WriteInt64(open.Started);
+            w.WriteInt64(open.Updated);
+            w.WriteInt32(open.Length);
+            w.WriteInt32(open.Score);
+            var moves = withMoves && open.HasMoves;
+            w.WriteBool(moves);
+            if (moves)
+            {
+                foreach (var move in open.Moves)
+                {
+                    WriteMove(w, move);
+                }
+            }
+        }
+
+        w.WriteByte((byte)group.Closed.Count);
+        foreach (var id in group.Closed)
+        {
+            WriteGuid(w, id);
+        }
+
+        w.WriteInt32(group.GamesFinished);
+        w.WriteInt32(group.BestScore);
+        w.WriteString(group.Title);
+    }
+
+    /// <param name="withTitle">False only for group files of version 1, written before groups had titles.</param>
+    private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true)
+    {
+        if (!TryReadGuid(r, out var id) || !r.TryReadInt64(out var created) || !r.TryReadInt64(out var lastPlayed)
+            || ReadMembers(r) is not { } members || ReadProgress(r) is not { } progress || !r.TryReadBool(out var hasOpen))
+        {
+            return null;
+        }
+
+        OpenGame? open = null;
+        if (hasOpen)
+        {
+            if (!TryReadGuid(r, out var gameId) || !r.TryReadInt32(out var seed) || ReadProgress(r) is not { } startProgress
+                || !r.TryReadInt64(out var started) || !r.TryReadInt64(out var updated)
+                || !r.TryReadInt32(out var length) || length < 0 || length > OpenGame.MaxMoves
+                || !r.TryReadInt32(out var score) || !r.TryReadBool(out var hasMoves))
+            {
+                return null;
+            }
+
+            if (hasMoves)
+            {
+                // A copy without its placements is no use where full copies are expected; a
+                // summary with placements would be bigger than announced.
+                if (!withMoves)
+                {
+                    return null;
+                }
+
+                var moves = new List<PlacementRecord>(length);
+                for (var i = 0; i < length; i++)
+                {
+                    if (!TryReadMove(r, out var move))
+                    {
+                        return null;
+                    }
+
+                    moves.Add(move);
+                }
+
+                open = new OpenGame(gameId, seed, startProgress, started, updated, moves);
+                if (open.Score != score)
+                {
+                    return null;
+                }
+            }
+            else
+            {
+                if (withMoves && length > 0)
+                {
+                    return null;
+                }
+
+                open = new OpenGame(gameId, seed, startProgress, started, updated, length, score);
+            }
+        }
+
+        if (!r.TryReadByte(out var closedCount) || closedCount > Group.MaxClosedGames)
+        {
+            return null;
+        }
+
+        var closed = new List<Guid>(closedCount);
+        for (var i = 0; i < closedCount; i++)
+        {
+            if (!TryReadGuid(r, out var closedId))
+            {
+                return null;
+            }
+
+            closed.Add(closedId);
+        }
+
+        if (!r.TryReadInt32(out var finished) || finished < 0 || !r.TryReadInt32(out var best) || best < 0)
+        {
+            return null;
+        }
+
+        // Only a title exactly as it would be stored: nothing a sender could hide in it.
+        var title = string.Empty;
+        if (withTitle && (!r.TryReadString(out title) || Group.CleanTitle(title) != title))
+        {
+            return null;
+        }
+
+        return new Group(id, created, lastPlayed, members, progress, open, closed, finished, best, title);
+    }
+}

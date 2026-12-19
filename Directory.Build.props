@@ -1,0 +1,33 @@
+<Project>
+  <PropertyGroup>
+    <!-- Single source of truth for the mod version (SemVer). Also used in the network handshake. -->
+    <Version>0.1.0</Version>
+    <Authors>Dorfgemeinschaft contributors</Authors>
+    <Product>Dorfgemeinschaft</Product>
+    <Description>Unofficial co-op multiplayer mod for Dorfromantik.</Description>
+
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+    <!-- Keep local paths (user names) out of PDBs and stack traces. -->
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <DebugType>portable</DebugType>
+  </PropertyGroup>
+
+  <!-- Machine-specific settings (GamePath). Copy Local.props.example to Local.props. -->
+  <Import Project="$(MSBuildThisFileDirectory)Local.props" Condition="Exists('$(MSBuildThisFileDirectory)Local.props')" />
+
+  <PropertyGroup Condition="'$(GamePath)' == ''">
+    <GamePath Condition="$([MSBuild]::IsOSPlatform('Windows'))">C:\Program Files (x86)\Steam\steamapps\common\Dorfromantik</GamePath>
+    <GamePath Condition="!$([MSBuild]::IsOSPlatform('Windows'))">/mnt/c/Program Files (x86)/Steam/steamapps/common/Dorfromantik</GamePath>
+  </PropertyGroup>
+  <PropertyGroup>
+    <GameManagedPath>$(GamePath)/Dorfromantik_Data/Managed</GameManagedPath>
+    <GameInstalled Condition="Exists('$(GameManagedPath)/Assembly-CSharp.dll')">true</GameInstalled>
+  </PropertyGroup>
+</Project>

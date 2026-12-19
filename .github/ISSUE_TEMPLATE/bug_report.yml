@@ -1,0 +1,59 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please never attach files of the game or decompiled game code. Security problems go
+        privately through the Security tab, not here.
+  - type: input
+    id: mod-version
+    attributes:
+      label: Mod version
+      description: Shown in the installer and on the multiplayer screen.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: game-version
+    attributes:
+      label: Dorfromantik version
+      placeholder: "1.2.3.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - Installer or update
+        - Multiplayer screen or lobby
+        - During a shared game
+        - Groups and progress
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: Were you the host or a guest?
+      options:
+        - Host
+        - Guest
+        - Not in a game
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        `<game>\BepInEx\LogOutput.log` (mod) and, for installer problems, `%LOCALAPPDATA%\Dorfgemeinschaft\installer.log`.
+        Drag the files in, or paste the relevant part.
+      render: text

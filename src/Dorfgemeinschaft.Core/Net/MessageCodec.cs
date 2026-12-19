@@ -1,0 +1,255 @@
+using System;
+using Dorfgemeinschaft.Recording;
+
+namespace Dorfgemeinschaft.Net;
+
+/// <summary>
+/// Binary wire format: one byte message type, then the fields in declaration order.
+/// Decoding validates every value range and requires the packet to be consumed exactly.
+/// </summary>
+public static class MessageCodec
+{
+    public const int MaxPacketSize = 512;
+    public const int MaxStringBytes = 64;
+    public const int MaxPlayers = 8;
+
+    /// <summary>Upper bound of a game's record the host keeps for players who catch up.</summary>
+    public const int MaxRecordedEvents = 20_000;
+
+    /// <summary>Grid coordinates beyond this are not a real board position.</summary>
+    public const int MaxCoordinate = 100_000;
+
+    /// <summary>Payload of one document part: what fits into a packet next to its header.</summary>
+    public const int MaxPartBytes = 480;
+
+    /// <summary>Parts of the largest document (group copies with a long open game).</summary>
+    public const int MaxParts = (Groups.GroupCodec.MaxDocumentBytes + MaxPartBytes - 1) / MaxPartBytes;
+
+    public static byte[] Encode(NetMessage message)
+    {
+        if (message is null)
+        {
+            throw new ArgumentNullException(nameof(message));
+        }
+
+        var w = new PacketWriter();
+        w.WriteByte((byte)message.Type);
+        switch (message)
+        {
+            case HelloMessage m:
+                w.WriteInt32(m.Protocol);
+                w.WriteString(m.ModVersion);
+                w.WriteString(m.GameVersion);
+                w.WriteString(m.PlayerName);
+                break;
+            case WelcomeMessage m:
+                w.WriteByte((byte)m.PlayerIndex);
+                break;
+            case PlayerInfoMessage m:
+                w.WriteByte((byte)m.PlayerIndex);
+                w.WriteString(m.Name);
+                w.WriteByte((byte)m.SeatCount);
+                break;
+            case PreviewMessage m:
+                w.WriteByte((byte)m.PlayerIndex);
+                w.WriteBool(m.Visible);
+                w.WriteInt32(m.Q);
+                w.WriteInt32(m.R);
+                w.WriteByte((byte)m.Rotation);
+                break;
+            case PointerMessage m:
+                w.WriteByte((byte)m.PlayerIndex);
+                w.WriteBool(m.Visible);
+                w.WriteInt32(m.Q);
+                w.WriteInt32(m.R);
+                break;
+            case BeaconMessage m:
+                w.WriteByte((byte)m.PlayerIndex);
+                w.WriteInt32(m.Q);
+                w.WriteInt32(m.R);
+                break;
+            case RejectMessage m:
+                w.WriteByte((byte)m.Reason);
+                w.WriteString(m.Expected);
+                break;
+            case StartGameMessage m:
+                w.WriteInt32(m.Seed);
+                w.WriteByte((byte)m.PlayerCount);
+                w.WriteBool(m.CatchUp);
+                break;
+            case ReadyMessage m:
+                w.WriteInt32(m.GeneratorSeed);
+                w.WriteInt32(m.GeneratorStep);
+                w.WriteInt32(m.ContentHash);
+                break;
+            case BeginMessage m:
+                w.WriteByte((byte)m.FirstPlayer);
+                w.WriteInt32(m.RecordedEvents);
+                break;
+            case PlaceRequestMessage m:
+                w.WriteInt32(m.Q);
+                w.WriteInt32(m.R);
+                w.WriteByte((byte)m.Rotation);
+                w.WriteInt32(m.TileSeed);
+                break;
+            case PlaceConfirmedMessage m:
+                w.WriteByte((byte)m.PlayerIndex);
+                w.WriteByte((byte)m.NextPlayer);
+                w.WriteInt32(m.Placement.Index);
+                w.WriteInt32(m.Placement.Q);
+                w.WriteInt32(m.Placement.R);
+                w.WriteByte((byte)m.Placement.Rotation);
+                w.WriteInt32(m.Placement.TileSeed);
+                w.WriteBool(m.Placement.IsQuestTile);
+                w.WriteBool(m.Placement.PlacedByPlayer);
+                w.WriteInt32(m.Placement.Score);
+                w.WriteInt32(m.Placement.StackHeight);
+                w.WriteInt32(m.Placement.GeneratedTiles);
+                w.WriteInt32(m.Placement.QuestState);
+                break;
+            case PlaceRejectedMessage m:
+                w.WriteByte((byte)m.Reason);
+                break;
+            case DesyncMessage m:
+                w.WriteInt32(m.PlacementIndex);
+                break;
+            case GameOverMessage m:
+                w.WriteInt32(m.Score);
+                break;
+            case SeatChangedMessage m:
+                w.WriteByte((byte)m.PlayerIndex);
+                w.WriteByte((byte)m.Status);
+                w.WriteByte((byte)m.NextPlayer);
+                w.WriteString(m.Name);
+                break;
+            case PingMessage:
+                break;
+            case DocumentPartMessage m:
+                w.WriteByte((byte)m.Kind);
+                w.WriteInt32(m.Part);
+                w.WriteInt32(m.Parts);
+                w.WriteBytes(m.Data);
+                break;
+            case GroupReplyMessage m:
+                w.WriteInt32(m.OfferNumber);
+                w.WriteBool(m.CopyFollows);
+                break;
+            default:
+                throw new ArgumentException("Unknown message type.", nameof(message));
+        }
+
+        return w.ToArray();
+    }
+
+    /// <summary>Decodes a packet. Returns false for anything malformed; never throws.</summary>
+    public static bool TryDecode(byte[]? packet, out NetMessage? message)
+    {
+        message = null;
+        if (packet is null || packet.Length == 0 || packet.Length > MaxPacketSize)
+        {
+            return false;
+        }
+
+        var r = new PacketReader(packet);
+        if (!r.TryReadByte(out var type))
+        {
+            return false;
+        }
+
+        message = (MessageType)type switch
+        {
+            MessageType.Hello => ReadHello(r),
+            MessageType.Welcome => r.TryReadByte(out var seat) && IsPlayer(seat) ? new WelcomeMessage(seat) : null,
+            MessageType.Reject => ReadReject(r),
+            MessageType.StartGame => r.TryReadInt32(out var seed) && r.TryReadByte(out var count) && count >= 1 && count <= MaxPlayers
+                && r.TryReadBool(out var catchUp)
+                ? new StartGameMessage(seed, count, catchUp) : null,
+            MessageType.Ready => r.TryReadInt32(out var seed) && r.TryReadInt32(out var step) && r.TryReadInt32(out var content)
+                ? new ReadyMessage(seed, step, content) : null,
+            MessageType.Begin => r.TryReadByte(out var first) && IsPlayer(first)
+                && r.TryReadInt32(out var events) && events >= 0 && events <= MaxRecordedEvents
+                ? new BeginMessage(first, events) : null,
+            MessageType.PlaceRequest => ReadPlaceRequest(r),
+            MessageType.PlaceConfirmed => ReadPlaceConfirmed(r),
+            MessageType.PlaceRejected => r.TryReadByte(out var reason) && Enum.IsDefined(typeof(PlaceRejectReason), (int)reason)
+                ? new PlaceRejectedMessage((PlaceRejectReason)reason) : null,
+            MessageType.Desync => r.TryReadInt32(out var index) && index >= 0 ? new DesyncMessage(index) : null,
+            MessageType.GameOver => r.TryReadInt32(out var score) ? new GameOverMessage(score) : null,
+            MessageType.SeatChanged => ReadSeatChanged(r),
+            MessageType.Ping => PingMessage.Instance,
+            MessageType.PlayerInfo => r.TryReadByte(out var who) && IsPlayer(who) && r.TryReadString(out var name)
+                && r.TryReadByte(out var seats) && seats > who && seats <= MaxPlayers
+                ? new PlayerInfoMessage(who, name, seats) : null,
+            MessageType.Preview => ReadPreview(r),
+            MessageType.PointAt => r.TryReadByte(out var pointing) && IsPlayer(pointing) && r.TryReadBool(out var shown)
+                && r.TryReadInt32(out var pq) && IsCoordinate(pq) && r.TryReadInt32(out var pr) && IsCoordinate(pr)
+                ? new PointerMessage(pointing, shown, pq, pr) : null,
+            MessageType.Beacon => r.TryReadByte(out var pinging) && IsPlayer(pinging)
+                && r.TryReadInt32(out var bq) && IsCoordinate(bq) && r.TryReadInt32(out var br) && IsCoordinate(br)
+                ? new BeaconMessage(pinging, bq, br) : null,
+            MessageType.DocumentPart => ReadDocumentPart(r),
+            MessageType.GroupReply => r.TryReadInt32(out var offer) && offer >= 0 && r.TryReadBool(out var follows)
+                ? new GroupReplyMessage(offer, follows) : null,
+            _ => null,
+        };
+
+        if (message != null && !r.AtEnd)
+        {
+            message = null;
+        }
+
+        return message != null;
+    }
+
+    private static bool IsPlayer(int index) => index >= 0 && index < MaxPlayers;
+
+    private static bool IsCoordinate(int value) => value >= -MaxCoordinate && value <= MaxCoordinate;
+
+    private static HelloMessage? ReadHello(PacketReader r) =>
+        r.TryReadInt32(out var protocol) && r.TryReadString(out var mod) && r.TryReadString(out var game) && r.TryReadString(out var name)
+            ? new HelloMessage(protocol, mod, game, name) : null;
+
+    private static RejectMessage? ReadReject(PacketReader r) =>
+        r.TryReadByte(out var reason) && Enum.IsDefined(typeof(RejectReason), (int)reason) && r.TryReadString(out var expected)
+            ? new RejectMessage((RejectReason)reason, expected) : null;
+
+    private static PreviewMessage? ReadPreview(PacketReader r) =>
+        r.TryReadByte(out var player) && IsPlayer(player) && r.TryReadBool(out var visible)
+        && r.TryReadInt32(out var q) && IsCoordinate(q) && r.TryReadInt32(out var row) && IsCoordinate(row)
+        && r.TryReadByte(out var rotation) && rotation <= RecordingFormat.MaxRotation
+            ? new PreviewMessage(player, visible, q, row, rotation) : null;
+
+    private static DocumentPartMessage? ReadDocumentPart(PacketReader r) =>
+        r.TryReadByte(out var kind) && Enum.IsDefined(typeof(DocumentKind), (int)kind)
+        && r.TryReadInt32(out var part) && r.TryReadInt32(out var parts) && parts >= 1 && parts <= MaxParts && part >= 0 && part < parts
+        && r.TryReadBytes(MaxPartBytes, out var data) && data.Length > 0
+            ? new DocumentPartMessage((DocumentKind)kind, part, parts, data) : null;
+
+    private static SeatChangedMessage? ReadSeatChanged(PacketReader r) =>
+        r.TryReadByte(out var seat) && IsPlayer(seat)
+        && r.TryReadByte(out var status) && Enum.IsDefined(typeof(SeatStatus), (int)status)
+        && r.TryReadByte(out var next) && IsPlayer(next) && r.TryReadString(out var name)
+            ? new SeatChangedMessage(seat, (SeatStatus)status, next, name) : null;
+
+    private static PlaceRequestMessage? ReadPlaceRequest(PacketReader r) =>
+        r.TryReadInt32(out var q) && IsCoordinate(q) && r.TryReadInt32(out var row) && IsCoordinate(row)
+        && r.TryReadByte(out var rotation) && rotation <= RecordingFormat.MaxRotation && r.TryReadInt32(out var tileSeed)
+            ? new PlaceRequestMessage(q, row, rotation, tileSeed) : null;
+
+    private static PlaceConfirmedMessage? ReadPlaceConfirmed(PacketReader r)
+    {
+        if (!r.TryReadByte(out var player) || !IsPlayer(player) || !r.TryReadByte(out var next) || !IsPlayer(next)
+            || !r.TryReadInt32(out var index) || index < 0
+            || !r.TryReadInt32(out var q) || !IsCoordinate(q) || !r.TryReadInt32(out var row) || !IsCoordinate(row)
+            || !r.TryReadByte(out var rotation) || rotation > RecordingFormat.MaxRotation
+            || !r.TryReadInt32(out var tileSeed) || !r.TryReadBool(out var quest) || !r.TryReadBool(out var byPlayer)
+            || !r.TryReadInt32(out var score) || !r.TryReadInt32(out var stack) || stack < 0
+            || !r.TryReadInt32(out var generated) || generated < 0
+            || !r.TryReadInt32(out var questState))
+        {
+            return null;
+        }
+
+        return new PlaceConfirmedMessage(player, next, new PlacementRecord(index, q, row, rotation, tileSeed, quest, byPlayer, score, stack, generated, questState));
+    }
+}

@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Dorfromantik: Unity 2021.3 / Mono, API level .NET Framework 4.x -->
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>Dorfgemeinschaft</AssemblyName>
+    <RootNamespace>Dorfgemeinschaft.Plugin</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Dorfgemeinschaft.Core/Dorfgemeinschaft.Core.csproj" />
+    <PackageReference Include="BepInEx.Core" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="HarmonyX" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="BepInEx.Analyzers" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="UnityEngine.Modules" PrivateAssets="all" IncludeAssets="compile" />
+  </ItemGroup>
+
+  <!-- Game assemblies are referenced from the local installation and never copied or committed. -->
+  <ItemGroup Condition="'$(GameInstalled)' == 'true'">
+    <Reference Include="Assembly-CSharp" HintPath="$(GameManagedPath)/Assembly-CSharp.dll" Private="false" Publicize="true" />
+    <Reference Include="com.rlabrecque.steamworks.net" HintPath="$(GameManagedPath)/com.rlabrecque.steamworks.net.dll" Private="false" Publicize="true" />
+    <Reference Include="UnityEngine.UI" HintPath="$(GameManagedPath)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="Assembly-CSharp-firstpass" HintPath="$(GameManagedPath)/Assembly-CSharp-firstpass.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedPath)/Unity.TextMeshPro.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="RequireGame" BeforeTargets="ResolveAssemblyReferences" Condition="'$(GameInstalled)' != 'true'">
+    <Error Text="Dorfromantik not found at '$(GamePath)'. The plugin compiles against the installed game: set GamePath in Local.props." />
+  </Target>
+
+  <!--
+    The game ships Unity with managed code stripping: methods present in the reference assemblies
+    can be missing in the game. Every build checks the plugin against the installed game's
+    assemblies and fails on anything missing (assemblies BepInEx replaces at run time are skipped).
+  -->
+  <!-- The mod's own images (tools/make-github-icon.py), read with Assembly.GetManifestResourceStream. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Resources/*.png" LogicalName="Dorfgemeinschaft.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../tools/StrippingCheck/StrippingCheck.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="TargetFramework" />
+  </ItemGroup>
+  <Target Name="CheckAgainstGame" AfterTargets="Build" Condition="'$(GameInstalled)' == 'true'">
+    <PropertyGroup>
+      <StrippingCheckDll>$(MSBuildThisFileDirectory)../../tools/StrippingCheck/bin/$(Configuration)/net10.0/StrippingCheck.dll</StrippingCheckDll>
+      <DotnetHost Condition="'$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</DotnetHost>
+      <DotnetHost Condition="'$(DOTNET_HOST_PATH)' == ''">dotnet</DotnetHost>
+    </PropertyGroup>
+    <Exec Command="&quot;$(DotnetHost)&quot; &quot;$(StrippingCheckDll)&quot; &quot;$(TargetPath)&quot; &quot;$(GameManagedPath)&quot; &quot;$(GamePath)/BepInEx/unstripped_corlib&quot;" CustomErrorRegularExpression="^error: " />
+  </Target>
+
+  <!-- Deploy only when BepInEx is installed in the game folder and Deploy=true is passed. -->
+  <Target Name="DeployToGame" AfterTargets="CheckAgainstGame" Condition="'$(Deploy)' == 'true'">
+    <Error Condition="!Exists('$(GamePath)/BepInEx')" Text="BepInEx is not installed in '$(GamePath)'. See docs/PLAN.md, milestone M1." />
+    <ItemGroup>
+      <DeployFiles Include="$(TargetDir)Dorfgemeinschaft*.dll;$(TargetDir)Dorfgemeinschaft*.pdb" />
+    </ItemGroup>
+    <Copy SourceFiles="@(DeployFiles)" DestinationFolder="$(GamePath)/BepInEx/plugins/Dorfgemeinschaft" />
+    <Message Importance="high" Text="Deployed to $(GamePath)/BepInEx/plugins/Dorfgemeinschaft" />
+  </Target>
+  <Import Project="ThisAssembly.targets" />
+</Project>

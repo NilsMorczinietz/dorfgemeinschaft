@@ -1,0 +1,34 @@
+using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Recording;
+
+namespace Dorfgemeinschaft.Session;
+
+/// <summary>
+/// What the session logic needs from the actual game. The plugin implements it on top of
+/// Dorfromantik; tests use a small deterministic model.
+/// </summary>
+public interface IGameAdapter
+{
+    /// <summary>
+    /// Begins setting up a new game with this tile generator seed and, in a group game, with the
+    /// group's progress at the game's start (unlocked rewards, challenges). Completion shows in
+    /// <see cref="TryGetGenerator"/>.
+    /// </summary>
+    void StartNewGame(int seed, GroupStart? start);
+
+    /// <summary>
+    /// True once the game requested by <see cref="StartNewGame"/> is set up. Reports what its
+    /// generator uses and a checksum of the content that decides which tiles can come up besides
+    /// the seed (in Dorfromantik: unlocked rewards and the state of the challenges).
+    /// </summary>
+    bool TryGetGenerator(out int seed, out int increment, out int contentHash);
+
+    /// <summary>True when a tile is waiting to be placed; false between turns and when the stack is empty.</summary>
+    bool TryGetCurrentTile(out int tileSeed);
+
+    /// <summary>
+    /// Places the current tile if the position and rotation are allowed. On success reports the
+    /// placement together with the game's state right after it.
+    /// </summary>
+    bool TryPlace(int q, int r, int rotation, out PlacementRecord placement);
+}
