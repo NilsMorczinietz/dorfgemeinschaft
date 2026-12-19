@@ -41,7 +41,18 @@ internal sealed partial class SteamLobby
     /// <summary>Like a game mode's page: what it is for, the "Groups" strip and the cards; the questions over them when one is asked.</summary>
     private void AddGroupCards(MenuContent content)
     {
-        content.Text(Localizer.T(UiText.GroupsIntro), MenuTextKind.Description);
+        // After a finished game its result stands where the introduction would: how it went, then each player.
+        if (message != null && message == outcomeMessage && outcomeTally.Count > 0)
+        {
+            content.Text(message(), MenuTextKind.Notice);
+            AddTally(content);
+            resultAbove = true;
+        }
+        else
+        {
+            content.Text(Localizer.T(UiText.GroupsIntro), MenuTextKind.Description);
+        }
+
         content.Heading(Localizer.T(UiText.GroupsHeading));
         var groups = gallery?.Groups ?? Groups();
         var cards = new List<MenuCard> { new MenuCard("+", string.Empty, BeginNaming) };

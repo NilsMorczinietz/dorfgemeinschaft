@@ -276,7 +276,13 @@ internal sealed partial class SteamLobby
             new("fortgesetzt-mit-luecke", (l, g) => l.AtTable(g, Table.Playing(hostLobby, 0, isHost: true, playing: true, everything, skipped: 3))),
 
             // How a game ends, told on the screen afterwards.
-            new("ende-landschaft-fertig", (l, _) => l.Ended(GameOutcome.GameOver(120, 2450))),
+            new("ende-landschaft-fertig", (l, _) => l.Ended(GameOutcome.GameOver(120, 2450, new[]
+            {
+                new PlayerTally("Mara", 30, 640),
+                new PlayerTally("Jonas", 31, 610),
+                new PlayerTally("Lea", 30, 650),
+                new PlayerTally("Tim", 29, 550),
+            }))),
             new("ende-host-hat-beendet", (l, _) => l.Ended(GameOutcome.Of(OutcomeKind.EndedByHost).WithSavedGame())),
             new("ende-selbst-verlassen", (l, _) => l.Ended(GameOutcome.Of(OutcomeKind.Left).WithSavedGame())),
             new("ende-verbindung-weg", (l, _) => l.Ended(GameOutcome.Of(OutcomeKind.HostLost).WithSavedGame())),
@@ -332,8 +338,7 @@ internal sealed partial class SteamLobby
         state.Table = table;
     }
 
-    private void Ended(GameOutcome outcome) =>
-        message = () => Localizer.T(UiText.OutcomeTitle) + ": " + outcome.Describe(Localizer.Language);
+    private void Ended(GameOutcome outcome) => ShowOutcome(outcome, "Mara");
 
     private void Says(Func<string> notice) => message = notice;
 

@@ -39,22 +39,29 @@ public sealed class OpenGame
 {
     public const int MaxMoves = 5_000;
 
-    /// <summary>A full copy, with the placements.</summary>
-    public OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, IReadOnlyList<PlacementRecord> moves)
-        : this(id, seed, startProgress, started, updated, moves?.Count ?? 0, moves != null && moves.Count > 0 ? moves[moves.Count - 1].Score : 0, moves)
+    /// <summary>Different players named in <see cref="Placers"/> at most (the file stores one byte per placement).</summary>
+    public const int MaxPlacerNames = 64;
+
+    /// <summary>A full copy, with the placements and (if known) who placed them.</summary>
+    /// <param name="placers">The player's name per placement, "" where unknown; null: all unknown.</param>
+    public OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, IReadOnlyList<PlacementRecord> moves, IReadOnlyList<string>? placers = null)
+        : this(id, seed, startProgress, started, updated, moves?.Count ?? 0, moves != null && moves.Count > 0 ? moves[moves.Count - 1].Score : 0, moves,
+            placers ?? Enumerable.Repeat(string.Empty, moves?.Count ?? 0).ToArray())
     {
     }
 
     /// <summary>A summary without the placements, as offered to the players in the lobby.</summary>
     public OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, int length, int score)
-        : this(id, seed, startProgress, started, updated, length, score, Array.Empty<PlacementRecord>())
+        : this(id, seed, startProgress, started, updated, length, score, Array.Empty<PlacementRecord>(), Array.Empty<string>())
     {
     }
 
-    private OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, int length, int score, IReadOnlyList<PlacementRecord>? moves)
+    private OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, int length, int score, IReadOnlyList<PlacementRecord>? moves, IReadOnlyList<string> placers)
     {
         if (id == Guid.Empty || started < 0 || updated < 0 || length < 0 || length > MaxMoves || moves == null
-            || (moves.Count != 0 && moves.Count != length))
+            || (moves.Count != 0 && moves.Count != length) || placers.Count != moves.Count
+            || placers.Any(p => p == null || PlayerName.Clean(p) != p)
+            || placers.Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).Count() > MaxPlacerNames)
         {
             throw new ArgumentException("Invalid open game.");
         }
@@ -67,6 +74,7 @@ public sealed class OpenGame
         Length = length;
         Score = score;
         Moves = moves.ToArray();
+        Placers = placers.ToArray();
     }
 
     public Guid Id { get; }
@@ -89,11 +97,66 @@ public sealed class OpenGame
     /// <summary>The placements in order; empty in a summary (see <see cref="HasMoves"/>).</summary>
     public IReadOnlyList<PlacementRecord> Moves { get; }
 
+    /// <summary>Who placed each of <see cref="Moves"/>: the player's name, "" where unknown (older files); empty in a summary.</summary>
+    public IReadOnlyList<string> Placers { get; }
+
     /// <summary>False for a summary: the placements are not included.</summary>
     public bool HasMoves => Moves.Count == Length;
 
-    public OpenGame WithMoves(IReadOnlyList<PlacementRecord> moves, long updated) =>
-        new OpenGame(Id, Seed, StartProgress, Started, Math.Max(Updated, updated), moves);
+    /// <summary>
+    /// The game with these placements. Where <paramref name="placers"/> does not know who placed
+    /// one, this copy's player is kept while both records are the same game (up to the first
+    /// placement that differs). Names beyond <see cref="MaxPlacerNames"/> different ones count as unknown.
+    /// </summary>
+    public OpenGame WithMoves(IReadOnlyList<PlacementRecord> moves, IReadOnlyList<string>? placers, long updated)
+    {
+        if (moves == null)
+        {
+            throw new ArgumentNullException(nameof(moves));
+        }
+
+        var known = new HashSet<string>(StringComparer.Ordinal);
+        var names = new string[moves.Count];
+        var sameGame = HasMoves;
+        for (var i = 0; i < moves.Count; i++)
+        {
+            sameGame = sameGame && i < Length && Group.SameMove(Moves[i], moves[i]);
+            var name = PlayerName.Clean(placers != null && i < placers.Count ? placers[i] : null);
+            if (name.Length == 0 && sameGame)
+            {
+                name = Placers[i];
+            }
+
+            if (name.Length > 0 && !known.Contains(name))
+            {
+                if (known.Count < MaxPlacerNames)
+                {
+                    known.Add(name);
+                }
+                else
+                {
+                    name = string.Empty;
+                }
+            }
+
+            names[i] = name;
+        }
+
+        return new OpenGame(Id, Seed, StartProgress, Started, Math.Max(Updated, updated), moves, names);
+    }
+
+    /// <summary>This copy, with the players <paramref name="other"/> knows where this one does not (same placements only).</summary>
+    public OpenGame WithPlacersFrom(OpenGame other)
+    {
+        if (other == null || other.Id != Id || !HasMoves || !other.HasMoves || Placers.All(p => p.Length > 0))
+        {
+            return this;
+        }
+
+        // The other copy's WithMoves keeps its players along the placements both have in common.
+        var completed = other.WithMoves(Moves, Placers, Updated).Placers;
+        return completed.SequenceEqual(Placers, StringComparer.Ordinal) ? this : new OpenGame(Id, Seed, StartProgress, Started, Updated, Moves, completed);
+    }
 
     public OpenGame Summary() => new OpenGame(Id, Seed, StartProgress, Started, Updated, Length, Score);
 }
@@ -218,7 +281,8 @@ public sealed class Group
     }
 
     /// <summary>The game goes on: its placements so far and the progress reached with them.</summary>
-    public Group RecordMoves(IReadOnlyList<PlacementRecord> moves, GroupProgress reached, long now)
+    /// <param name="placers">Who placed each of <paramref name="moves"/> ("" where unknown; the saved player stays then).</param>
+    public Group RecordMoves(IReadOnlyList<PlacementRecord> moves, IReadOnlyList<string>? placers, GroupProgress reached, long now)
     {
         if (Open == null)
         {
@@ -233,7 +297,7 @@ public sealed class Group
         // While a continued game is placed again, the saved placements are the longer record.
         var open = Open.HasMoves && moves.Count < Open.Length && IsStartOf(moves, Open.Moves)
             ? Open
-            : Open.WithMoves(moves, now);
+            : Open.WithMoves(moves, placers, now);
         return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), open, Closed, GamesFinished, BestScore, Title);
     }
 
@@ -300,7 +364,8 @@ public sealed class Group
             var second = candidates[1];
             if (first.Id == second.Id)
             {
-                open = second.Length > first.Length ? second : first;
+                // The longer record stays; who placed what may be known only to the other copy.
+                open = second.Length > first.Length ? second.WithPlacersFrom(first) : first.WithPlacersFrom(second);
             }
             else
             {

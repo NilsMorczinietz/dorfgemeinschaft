@@ -124,7 +124,7 @@ public sealed class GroupDesk
         {
             var open = group.Open!;
             group = group.StartGame(open.Id, open.Seed, open.StartProgress, now);
-            begun = new GroupGameStart(new GroupStart(group.Summary(), open.Id, open.StartProgress, open.Moves.Count), open.Seed, open.Moves);
+            begun = new GroupGameStart(new GroupStart(group.Summary(), open.Id, open.StartProgress, open.Moves.Count), open.Seed, open.Moves, open.Placers);
         }
         else
         {
@@ -182,12 +182,12 @@ public sealed class GroupDesk
         }
     }
 
-    /// <summary>The game went on: saves its placements and the progress reached so far.</summary>
-    public void Progressed(IReadOnlyList<PlacementRecord> placements, GroupProgress reached, long now)
+    /// <summary>The game went on: saves its placements, who placed them ("" where unknown) and the progress reached so far.</summary>
+    public void Progressed(IReadOnlyList<PlacementRecord> placements, IReadOnlyList<string>? placers, GroupProgress reached, long now)
     {
         if (Current is { Open: not null } group)
         {
-            Put(group.RecordMoves(placements, reached, now));
+            Put(group.RecordMoves(placements, placers, reached, now));
         }
     }
 
@@ -233,11 +233,12 @@ public sealed class GroupDesk
 /// <summary>How the host starts a group game: what everyone is told, the seed, and the placements to place again.</summary>
 public sealed class GroupGameStart
 {
-    public GroupGameStart(GroupStart start, int seed, IReadOnlyList<PlacementRecord> restore)
+    public GroupGameStart(GroupStart start, int seed, IReadOnlyList<PlacementRecord> restore, IReadOnlyList<string>? restorePlacers = null)
     {
         Start = start ?? throw new ArgumentNullException(nameof(start));
         Seed = seed;
         Restore = restore ?? throw new ArgumentNullException(nameof(restore));
+        RestorePlacers = restorePlacers ?? Array.Empty<string>();
     }
 
     public GroupStart Start { get; }
@@ -245,4 +246,7 @@ public sealed class GroupGameStart
     public int Seed { get; }
 
     public IReadOnlyList<PlacementRecord> Restore { get; }
+
+    /// <summary>Who placed each of <see cref="Restore"/> ("" or missing where unknown).</summary>
+    public IReadOnlyList<string> RestorePlacers { get; }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Session;
 
 namespace Dorfgemeinschaft.Groups;
 
@@ -80,8 +81,14 @@ public static class GroupCodec
     /// <summary>Largest group file or network document.</summary>
     public const int MaxDocumentBytes = 256 * 1024;
 
-    /// <summary>Version 2 added the group's title; files of version 1 (no title) are still read.</summary>
-    public const int FileVersion = 2;
+    /// <summary>
+    /// Version 2 added the group's title, version 3 who placed each placement of the open game;
+    /// older files are still read (no title, nobody known).
+    /// </summary>
+    public const int FileVersion = 3;
+
+    /// <summary>Stands for "who placed it is not known" in the placer index of a placement.</summary>
+    private const byte UnknownPlacer = byte.MaxValue;
 
     private const int FirstFileVersion = 1;
 
@@ -125,7 +132,7 @@ public static class GroupCodec
             return false;
         }
 
-        return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2), out group);
+        return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2, withPlacers: version >= 3), out group);
     }
 
     public static byte[] EncodeOffer(GroupOffer offer) => Document(w =>
@@ -340,6 +347,64 @@ public static class GroupCodec
         return members;
     }
 
+    /// <summary>Who placed the placements: the different names once, then one index per placement.</summary>
+    private static void WritePlacers(PacketWriter w, IReadOnlyList<string> placers)
+    {
+        var names = new List<string>();
+        var indexOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var placer in placers)
+        {
+            if (placer.Length > 0 && !indexOf.ContainsKey(placer))
+            {
+                indexOf[placer] = names.Count;
+                names.Add(placer);
+            }
+        }
+
+        w.WriteByte((byte)names.Count);
+        foreach (var name in names)
+        {
+            w.WriteString(name);
+        }
+
+        foreach (var placer in placers)
+        {
+            w.WriteByte(placer.Length > 0 ? (byte)indexOf[placer] : UnknownPlacer);
+        }
+    }
+
+    private static string[]? ReadPlacers(PacketReader r, int count)
+    {
+        if (!r.TryReadByte(out var nameCount) || nameCount > OpenGame.MaxPlacerNames)
+        {
+            return null;
+        }
+
+        var names = new List<string>(nameCount);
+        for (var i = 0; i < nameCount; i++)
+        {
+            if (!r.TryReadString(out var name) || name.Length == 0 || PlayerName.Clean(name) != name || names.Contains(name))
+            {
+                return null;
+            }
+
+            names.Add(name);
+        }
+
+        var placers = new string[count];
+        for (var i = 0; i < count; i++)
+        {
+            if (!r.TryReadByte(out var index) || (index != UnknownPlacer && index >= nameCount))
+            {
+                return null;
+            }
+
+            placers[i] = index == UnknownPlacer ? string.Empty : names[index];
+        }
+
+        return placers;
+    }
+
     private static void WriteMove(PacketWriter w, PlacementRecord move)
     {
         w.WriteInt32(move.Index);
@@ -398,6 +463,8 @@ public static class GroupCodec
                 {
                     WriteMove(w, move);
                 }
+
+                WritePlacers(w, open.Placers);
             }
         }
 
@@ -413,7 +480,8 @@ public static class GroupCodec
     }
 
     /// <param name="withTitle">False only for group files of version 1, written before groups had titles.</param>
-    private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true)
+    /// <param name="withPlacers">False only for group files before version 3, written before placements had their player.</param>
+    private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true, bool withPlacers = true)
     {
         if (!TryReadGuid(r, out var id) || !r.TryReadInt64(out var created) || !r.TryReadInt64(out var lastPlayed)
             || ReadMembers(r) is not { } members || ReadProgress(r) is not { } progress || !r.TryReadBool(out var hasOpen))
@@ -452,7 +520,13 @@ public static class GroupCodec
                     moves.Add(move);
                 }
 
-                open = new OpenGame(gameId, seed, startProgress, started, updated, moves);
+                IReadOnlyList<string>? placers = null;
+                if (withPlacers && (placers = ReadPlacers(r, length)) == null)
+                {
+                    return null;
+                }
+
+                open = new OpenGame(gameId, seed, startProgress, started, updated, moves, placers);
                 if (open.Score != score)
                 {
                     return null;

@@ -41,7 +41,7 @@ public class GroupTitleTests
         var group = Titled(GroupTests.Sample(moves: 4), "Abendrunde")
             .FinishGame(300, GroupTests.Progress(1, 9, 2), 2_000)
             .StartGame(Guid.NewGuid(), 5, GroupTests.Progress(1, 9, 2), 2_100)
-            .RecordMoves(GroupTests.Moves(2), GroupTests.Progress(1, 11, 2), 2_200)
+            .RecordMoves(GroupTests.Moves(2), null, GroupTests.Progress(1, 11, 2), 2_200)
             .DiscardOpenGame()
             .WithMembers(new[] { new GroupMember("steam:9", "Ben", 2_300) });
 
@@ -66,9 +66,20 @@ public class GroupTitleTests
     public void FilesFromBeforeTitlesAreStillRead()
     {
         var group = GroupTests.Sample(moves: 3);
-        var file = GroupCodec.EncodeFile(group);
 
-        // Version 1: the same body without the title at its end, under its own version and checksum.
+        // Version 1: the body without who placed what and without the title at its end.
+        var body = WithoutUnknownPlacers(group);
+        Assert.Equal(0, body[body.Length - 1]);
+        var oldBody = body.Take(body.Length - 1).ToArray();
+
+        Assert.True(GroupCodec.TryDecodeFile(OldFile(1, oldBody), out var read));
+        Assert.Equal(string.Empty, read!.Title);
+        Assert.Equal(GroupCodec.EncodeFile(group), GroupCodec.EncodeFile(read));
+    }
+
+    /// <summary>The body of a group file of the current version.</summary>
+    internal static byte[] BodyOf(byte[] file)
+    {
         var reader = new PacketReader(file);
         for (var i = 0; i < 4; i++)
         {
@@ -78,28 +89,47 @@ public class GroupTitleTests
         Assert.True(reader.TryReadInt32(out var version));
         Assert.Equal(GroupCodec.FileVersion, version);
         Assert.True(reader.TryReadBytes(GroupCodec.MaxDocumentBytes, out var body));
-        Assert.Equal(0, body[body.Length - 1]);
-        var oldBody = body.Take(body.Length - 1).ToArray();
+        return body;
+    }
 
+    /// <summary>
+    /// The body of the group's file as files before version 3 had it: the open game's placements
+    /// without who placed them (nobody is known in <paramref name="group"/>).
+    /// </summary>
+    internal static byte[] WithoutUnknownPlacers(Group group)
+    {
+        var open = group.Open!;
+        Assert.All(open.Placers, p => Assert.Equal(string.Empty, p));
+        var body = BodyOf(GroupCodec.EncodeFile(group));
+
+        // The same group with a known player differs first where the section begins: no names, then one "unknown" per placement.
+        var named = group.RecordMoves(open.Moves, open.Moves.Select(_ => "X").ToArray(), group.Progress, open.Updated);
+        var other = BodyOf(GroupCodec.EncodeFile(named));
+        var at = Enumerable.Range(0, body.Length).First(i => body[i] != other[i]);
+        var section = new byte[] { 0 }.Concat(Enumerable.Repeat((byte)0xFF, open.Length)).ToArray();
+        Assert.Equal(section, body.Skip(at).Take(section.Length));
+        return body.Take(at).Concat(body.Skip(at + section.Length)).ToArray();
+    }
+
+    /// <summary>A group file of an older version around this body, with its own checksum.</summary>
+    internal static byte[] OldFile(int version, byte[] body)
+    {
         var old = new PacketWriter();
         foreach (var b in "DGRP")
         {
             old.WriteByte((byte)b);
         }
 
-        old.WriteInt32(1);
-        old.WriteBytes(oldBody);
+        old.WriteInt32(version);
+        old.WriteBytes(body);
         var hash = new StateHash();
-        foreach (var b in oldBody)
+        foreach (var b in body)
         {
             hash.Add(b);
         }
 
         old.WriteInt32(hash.Value);
-
-        Assert.True(GroupCodec.TryDecodeFile(old.ToArray(), out var read));
-        Assert.Equal(string.Empty, read!.Title);
-        Assert.Equal(GroupCodec.EncodeFile(group), GroupCodec.EncodeFile(read));
+        return old.ToArray();
     }
 
     [Fact]

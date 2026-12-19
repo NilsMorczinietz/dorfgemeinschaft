@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Session;
 
 namespace Dorfgemeinschaft.Net;
 
@@ -115,6 +117,14 @@ public static class MessageCodec
                 break;
             case GameOverMessage m:
                 w.WriteInt32(m.Score);
+                w.WriteByte((byte)Math.Min(m.Tally.Count, GameTally.MaxEntries));
+                for (var i = 0; i < m.Tally.Count && i < GameTally.MaxEntries; i++)
+                {
+                    w.WriteString(m.Tally[i].Name);
+                    w.WriteInt32(m.Tally[i].Tiles);
+                    w.WriteInt32(m.Tally[i].Points);
+                }
+
                 break;
             case SeatChangedMessage m:
                 w.WriteByte((byte)m.PlayerIndex);
@@ -174,7 +184,7 @@ public static class MessageCodec
             MessageType.PlaceRejected => r.TryReadByte(out var reason) && Enum.IsDefined(typeof(PlaceRejectReason), (int)reason)
                 ? new PlaceRejectedMessage((PlaceRejectReason)reason) : null,
             MessageType.Desync => r.TryReadInt32(out var index) && index >= 0 ? new DesyncMessage(index) : null,
-            MessageType.GameOver => r.TryReadInt32(out var score) ? new GameOverMessage(score) : null,
+            MessageType.GameOver => ReadGameOver(r),
             MessageType.SeatChanged => ReadSeatChanged(r),
             MessageType.Ping => PingMessage.Instance,
             MessageType.PlayerInfo => r.TryReadByte(out var who) && IsPlayer(who) && r.TryReadString(out var name)
@@ -230,6 +240,31 @@ public static class MessageCodec
         && r.TryReadByte(out var status) && Enum.IsDefined(typeof(SeatStatus), (int)status)
         && r.TryReadByte(out var next) && IsPlayer(next) && r.TryReadString(out var name)
             ? new SeatChangedMessage(seat, (SeatStatus)status, next, name) : null;
+
+    private static GameOverMessage? ReadGameOver(PacketReader r)
+    {
+        if (!r.TryReadInt32(out var score) || !r.TryReadByte(out var count) || count > GameTally.MaxEntries)
+        {
+            return null;
+        }
+
+        var tally = new List<PlayerTally>(count);
+        for (var i = 0; i < count; i++)
+        {
+            // Names as the host's seats have them: already clean, never empty, each once.
+            if (!r.TryReadString(out var name) || name.Length == 0 || PlayerName.Clean(name) != name
+                || tally.Exists(t => t.Name == name)
+                || !r.TryReadInt32(out var tiles) || tiles < 0 || tiles > MaxRecordedEvents
+                || !r.TryReadInt32(out var points) || points < 0)
+            {
+                return null;
+            }
+
+            tally.Add(new PlayerTally(name, tiles, points));
+        }
+
+        return new GameOverMessage(score, tally);
+    }
 
     private static PlaceRequestMessage? ReadPlaceRequest(PacketReader r) =>
         r.TryReadInt32(out var q) && IsCoordinate(q) && r.TryReadInt32(out var row) && IsCoordinate(row)

@@ -81,7 +81,9 @@ public sealed class HostSession
     private readonly BeaconLog beacons = new BeaconLog();
     private readonly Func<int, string?> peerKey;
     private readonly List<PlacementRecord> placements = new List<PlacementRecord>();
+    private readonly List<string> placers = new List<string>();
     private readonly Queue<PlacementRecord> toRestore = new Queue<PlacementRecord>();
+    private readonly Queue<string> toRestorePlacers = new Queue<string>();
     private readonly Queue<ReceivedCopy> copies = new Queue<ReceivedCopy>();
     private int nextOfferNumber;
     private byte[]? offerDocument;
@@ -234,6 +236,12 @@ public sealed class HostSession
     /// <summary>Every placement of the current game, in order: what the group saves.</summary>
     public IReadOnlyList<PlacementRecord> Placements => placements;
 
+    /// <summary>Who placed each of <see cref="Placements"/> (the name of the seat; a restored placement keeps its saved player, "" if unknown).</summary>
+    public IReadOnlyList<string> Placers => placers;
+
+    /// <summary>Tiles and points per player so far; sent to everyone with the end of the game.</summary>
+    public IReadOnlyList<PlayerTally> Tally => GameTally.Count(placements, placers);
+
     /// <summary>The group key of a seat: from the transport where it knows one (Steam ID), else from the name.</summary>
     public string? KeyOf(int seat) => seat >= 0 && seat < players.Count ? players[seat].Key : null;
 
@@ -284,7 +292,8 @@ public sealed class HostSession
     /// with the group's progress. The placements of a continued game in <paramref name="restore"/>
     /// are placed again before anyone's turn; each is checked against its saved control values.
     /// </summary>
-    public void StartGame(int seed, GroupStart? groupStart, IReadOnlyList<PlacementRecord>? restore)
+    /// <param name="restorePlacers">Who placed each of <paramref name="restore"/> ("" if unknown); missing entries count as unknown.</param>
+    public void StartGame(int seed, GroupStart? groupStart, IReadOnlyList<PlacementRecord>? restore, IReadOnlyList<string>? restorePlacers = null)
     {
         if (State != HostState.Lobby)
         {
@@ -297,9 +306,12 @@ public sealed class HostSession
         start = groupStart;
         startDocument = groupStart != null ? GroupCodec.EncodeStart(groupStart) : null;
         toRestore.Clear();
-        foreach (var move in restore ?? Array.Empty<PlacementRecord>())
+        toRestorePlacers.Clear();
+        var saved = restore ?? Array.Empty<PlacementRecord>();
+        for (var i = 0; i < saved.Count; i++)
         {
-            toRestore.Enqueue(move);
+            toRestore.Enqueue(saved[i]);
+            toRestorePlacers.Enqueue(restorePlacers != null && i < restorePlacers.Count ? restorePlacers[i] ?? string.Empty : string.Empty);
         }
 
         BroadcastSeats();
@@ -407,7 +419,7 @@ public sealed class HostSession
 
         State = HostState.Over;
         pending = null;
-        Broadcast(new GameOverMessage(score));
+        Broadcast(new GameOverMessage(score, Tally));
         log("Game over.");
     }
 
@@ -461,6 +473,7 @@ public sealed class HostSession
     private void RestoreNext(int tileSeed)
     {
         var saved = toRestore.Dequeue();
+        var placer = toRestorePlacers.Dequeue();
         var placed = tileSeed == saved.TileSeed && game.TryPlace(saved.Q, saved.R, saved.Rotation, out var actual)
             ? actual
             : (PlacementRecord?)null;
@@ -469,6 +482,7 @@ public sealed class HostSession
             // On the board now, whatever happens next: everyone gets it.
             PlacementsConfirmed++;
             placements.Add(placed.Value);
+            placers.Add(placer);
             RecordEvent(new PlaceConfirmedMessage(LocalPlayer, LocalPlayer, placed.Value));
         }
 
@@ -485,6 +499,7 @@ public sealed class HostSession
 
         RestoreSkipped = toRestore.Count + 1;
         toRestore.Clear();
+        toRestorePlacers.Clear();
         log("Restoring stopped at saved placement " + Int(RestoredMoves) + " (" + (placed.HasValue ? "different outcome" : "not possible")
             + "); the game goes on from here, " + Int(RestoreSkipped) + " saved placements dropped.");
     }
@@ -905,6 +920,7 @@ public sealed class HostSession
         {
             PlacementsConfirmed++;
             placements.Add(placement);
+            placers.Add(move.Player.Name);
             LastPlacement = new PlacementMark(move.Player.Index, move.Q, move.R, PlacementsConfirmed);
             RemotePreview = null;
             CurrentPlayer = NextActiveAfter(CurrentPlayer);

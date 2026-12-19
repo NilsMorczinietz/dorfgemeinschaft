@@ -29,7 +29,7 @@
 </p>
 
 > [!NOTE]
-> **Preview.** Version 0.1.0 is the first public preview, built for Dorfromantik 1.2.3.3 on Windows. Games between
+> **Preview.** Version 0.2.0 is a public preview, built for Dorfromantik 1.2.3.3 on Windows. Games between
 > several instances are tested automatically on every change; a full game between two Steam accounts is the last check
 > still open, so please [report](https://github.com/NilsMorczinietz/dorfgemeinschaft/issues/new/choose) anything odd.
 
@@ -39,7 +39,8 @@
   tile in hand move across the board with the player's name above it, can point at spots while waiting and press
   <kbd>G</kbd> to ping a place for all.
 - **Groups of friends.** Every circle of friends keeps its own unlocks and challenge levels, which grow from game to game,
-  and its unfinished game, which can be continued another evening, also with someone missing or someone new.
+  and its unfinished game, which can be continued another evening, also with someone missing or someone new. At the
+  end, everyone sees what each player added: tiles placed and points gained.
 - **Open tables.** When a friend hosts one of your groups, its card says *Open at …* and one click sits you down. No
   invitation needed; only the group's members and the host's Steam friends get a seat.
 - **Made of the game's own parts.** The multiplayer screen is assembled from the game's menus, cards and fonts,

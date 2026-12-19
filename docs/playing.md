@@ -83,6 +83,13 @@ of the mod; if something differs, the message names the reason.
   <img src="images/in-game.webp" alt="A shared game with four players" width="85%">
 </p>
 
+## At the end
+
+When the landscape is finished, the multiplayer screen says how the game went: tiles placed and points together, and
+below one row per player with the tiles they placed and the points their placements brought (quests they completed
+included). The host counts for everyone, so all players see the same numbers; a game continued over several evenings
+counts all of them.
+
 ## When something happens
 
 - **A player drops out:** the others play on; the free seat can be offered to someone else (**Invite to the free

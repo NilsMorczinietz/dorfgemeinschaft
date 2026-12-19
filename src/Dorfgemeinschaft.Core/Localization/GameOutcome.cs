@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using Dorfgemeinschaft.Net;
+using Dorfgemeinschaft.Session;
 
 namespace Dorfgemeinschaft.Localization;
 
@@ -35,9 +38,12 @@ public readonly struct GameOutcome
     // Null in default(GameOutcome); the properties turn that into empty text.
     private readonly string? expected;
     private readonly string? detail;
+    private readonly IReadOnlyList<PlayerTally>? tally;
 
-    private GameOutcome(OutcomeKind kind, int placements, int score, RejectReason reason, string expected, string detail, bool gameSaved = false)
+    private GameOutcome(
+        OutcomeKind kind, int placements, int score, RejectReason reason, string expected, string detail, bool gameSaved = false, IReadOnlyList<PlayerTally>? tally = null)
     {
+        this.tally = tally;
         GameSaved = gameSaved;
         Kind = kind;
         Placements = placements;
@@ -66,8 +72,11 @@ public readonly struct GameOutcome
     /// <summary>Technical detail of a failure; English, from the log.</summary>
     public string Detail => detail ?? string.Empty;
 
-    public static GameOutcome GameOver(int placements, int score) =>
-        new GameOutcome(OutcomeKind.GameOver, placements, score, default, string.Empty, string.Empty);
+    /// <summary>What each player added to a finished game (tiles, points), as the host counted it; empty otherwise.</summary>
+    public IReadOnlyList<PlayerTally> Tally => tally ?? Array.Empty<PlayerTally>();
+
+    public static GameOutcome GameOver(int placements, int score, IReadOnlyList<PlayerTally>? tally = null) =>
+        new GameOutcome(OutcomeKind.GameOver, placements, score, default, string.Empty, string.Empty, tally: tally);
 
     public static GameOutcome Of(OutcomeKind kind) => new GameOutcome(kind, 0, 0, default, string.Empty, string.Empty);
 
@@ -77,7 +86,7 @@ public readonly struct GameOutcome
     public static GameOutcome Failed(string detail) => new GameOutcome(OutcomeKind.Failed, 0, 0, default, string.Empty, detail);
 
     /// <summary>The same outcome, with the note that the group can continue the game.</summary>
-    public GameOutcome WithSavedGame() => new GameOutcome(Kind, Placements, Score, Reason, Expected, Detail, gameSaved: true);
+    public GameOutcome WithSavedGame() => new GameOutcome(Kind, Placements, Score, Reason, Expected, Detail, gameSaved: true, tally: tally);
 
     /// <summary>One or two sentences for the player; empty for <see cref="OutcomeKind.None"/>.</summary>
     public string Describe(UiLanguage language) =>

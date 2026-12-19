@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Session;
 
 namespace Dorfgemeinschaft.Core.Tests.Support;
 
@@ -26,7 +28,9 @@ internal static class MessageSamples
         new PlaceConfirmedMessage(2, 3, Placement),
         new PlaceRejectedMessage(PlaceRejectReason.StaleTile),
         new DesyncMessage(41),
-        new GameOverMessage(9999),
+        new GameOverMessage(9999, Enumerable.Range(0, GameTally.MaxEntries)
+            .Select(i => new PlayerTally((char)('a' + i) + new string('€', 20), MessageCodec.MaxRecordedEvents - i, int.MaxValue - i))
+            .ToArray()),
         new SeatChangedMessage(1, SeatStatus.CatchingUp, 2, "Jörg 🌲"),
         new PlayerInfoMessage(3, "Jörg 🌲", 4),
         new PreviewMessage(2, true, -100_000, 100_000, 5),
@@ -73,7 +77,9 @@ internal static class MessageSamples
                 Any(), random.Next(0, 30), random.Next(0, 60), Any())),
             8 => new PlaceRejectedMessage((PlaceRejectReason)random.Next(1, 4)),
             9 => new DesyncMessage(random.Next(0, 40)),
-            10 => new GameOverMessage(Any()),
+            10 => new GameOverMessage(Any(), Enumerable.Range(0, random.Next(GameTally.MaxEntries + 1))
+                .Select(i => new PlayerTally("p" + i.ToString(System.Globalization.CultureInfo.InvariantCulture), random.Next(100), random.Next(5000)))
+                .ToArray()),
             11 => new SeatChangedMessage(Seat(), (SeatStatus)random.Next(3), Seat(), Text()),
             12 => PlayerInfo(random, Text()),
             13 => new PreviewMessage(Seat(), random.Next(2) == 0, Small(), Small(), random.Next(6)),

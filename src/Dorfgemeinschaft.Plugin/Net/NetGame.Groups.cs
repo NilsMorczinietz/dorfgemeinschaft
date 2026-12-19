@@ -230,7 +230,7 @@ internal sealed partial class NetGame
         playersAtStart = session.PlayerCount;
         groupGameStarted = true;
         Plugin.Log.LogInfo($"Groups: playing with {Describe(desk.Current, startedPlan.Value)}.");
-        session.StartGame(begun.Seed, begun.Start, begun.Restore);
+        session.StartGame(begun.Seed, begun.Start, begun.Restore, begun.RestorePlacers);
         SaveGroups(force: true);
     }
 
@@ -264,7 +264,7 @@ internal sealed partial class NetGame
             var reached = ProgressBridge.Capture();
             if (reached != null)
             {
-                desk.Progressed(placements, reached, Now());
+                desk.Progressed(placements, Placers, reached, Now());
                 placementsRecorded = placements.Count;
             }
         }
@@ -312,7 +312,7 @@ internal sealed partial class NetGame
         }
         else
         {
-            desk.Progressed(placements, reached, Now());
+            desk.Progressed(placements, Placers, reached, Now());
         }
 
         // The board as it was left, for the group's card in the menu.
@@ -324,6 +324,9 @@ internal sealed partial class NetGame
         SaveGroups(force: true);
         return !adapter.IsGameOver && desk.Current?.Open is { Length: > 0 } ? outcome.WithSavedGame() : outcome;
     }
+
+    /// <summary>Who placed each placement of the current game, as far as this computer knows.</summary>
+    private IReadOnlyList<string> Placers => host?.Placers ?? client?.Placers ?? (IReadOnlyList<string>)Array.Empty<string>();
 
     private void SaveGroups(bool force)
     {

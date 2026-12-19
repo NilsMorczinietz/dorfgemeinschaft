@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Dorfgemeinschaft.Groups;
@@ -49,6 +50,12 @@ internal sealed partial class SteamLobby : MonoBehaviour
     private ulong selfId;
     /// <summary>Last notice for the player; a function, so it follows a change of language.</summary>
     private Func<string>? message;
+
+    // How the last game ended and what each player added; the rows show while that is the message.
+    private Func<string>? outcomeMessage;
+    private IReadOnlyList<PlayerTally> outcomeTally = Array.Empty<PlayerTally>();
+    private string outcomeSelf = string.Empty;
+    private bool resultAbove;
     private float nextMemberRefresh;
     private bool hidden;
 
@@ -122,9 +129,15 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 groupList = null;
                 // Who left on their own knows it; only an end that happened to them is worth a line.
                 var outcome = NetGame.LastOutcome;
-                message = outcome.Kind == OutcomeKind.Left || outcome.Kind == OutcomeKind.None
-                    ? null
-                    : () => Localizer.T(UiText.OutcomeTitle) + ": " + outcome.Describe(Localizer.Language);
+                if (outcome.Kind == OutcomeKind.Left || outcome.Kind == OutcomeKind.None)
+                {
+                    message = null;
+                }
+                else
+                {
+                    ShowOutcome(outcome, OwnName());
+                }
+
                 break;
             case Stage.InGame when Time.realtimeSinceStartup >= nextMemberRefresh:
                 RefreshMembers();
@@ -408,10 +421,37 @@ internal sealed partial class SteamLobby : MonoBehaviour
 
     private static string OwnName() => PlayerName.Sanitize(SteamNative.GetPersonaName(SteamNative.Friends()));
 
+    /// <summary>Says how the last game ended; a finished one also lists what each player added (<paramref name="self"/> is this player's name).</summary>
+    private void ShowOutcome(GameOutcome outcome, string self)
+    {
+        message = () => Localizer.T(UiText.OutcomeTitle) + ": " + outcome.Describe(Localizer.Language);
+        outcomeMessage = message;
+        outcomeTally = outcome.Kind == OutcomeKind.GameOver ? outcome.Tally : Array.Empty<PlayerTally>();
+        outcomeSelf = self;
+    }
+
+    /// <summary>One row per player under the end of a game, like the seats: name, then tiles and points.</summary>
+    private void AddTally(MenuContent content)
+    {
+        foreach (var entry in outcomeTally)
+        {
+            var self = entry.Name == outcomeSelf;
+            var tiles = entry.Tiles.ToString(CultureInfo.InvariantCulture);
+            var points = entry.Points.ToString(CultureInfo.InvariantCulture);
+            content.Seat(new MenuSeat(
+                -1,
+                self ? entry.Name + " (" + Localizer.T(UiText.You) + ")" : entry.Name,
+                entry.Tiles == 1 ? Localizer.F(UiText.TallyOneTile, points) : Localizer.F(UiText.TallyTiles, tiles, points),
+                self,
+                present: true));
+        }
+    }
+
     /// <summary>What the multiplayer menu shows right now.</summary>
     private MenuContent BuildContent()
     {
         var content = new MenuContent();
+        resultAbove = false;
         ILobbyView? net = gallery != null ? gallery.Table : NetGame.Active;
         var checking = gallery?.Checking ?? UpdateService.IsChecking;
         var update = gallery != null ? gallery.Update : UpdateNotice.Of(UpdateService.Current);
@@ -451,7 +491,7 @@ internal sealed partial class SteamLobby : MonoBehaviour
         }
 
         var notice = message?.Invoke();
-        if (!string.IsNullOrEmpty(notice))
+        if (!string.IsNullOrEmpty(notice) && !resultAbove)
         {
             content.Text(notice!, MenuTextKind.Notice);
         }

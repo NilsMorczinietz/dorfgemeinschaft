@@ -189,6 +189,23 @@ same_group_as_host() {
     && [ "$(field "$1" group-open-game)" = "$(field "$host_name" group-open-game)" ] && [ "$(field "$1" group)" != - ]
 }
 
+# The statistics at the end: the host's count of tiles and points per player ("anna 6 120, ben 6 90").
+same_tally_as_host() { [ "$(field "$1" tally)" = "$(field "$host_name" tally)" ] && [ "$(field "$1" tally)" != - ]; }
+# Every placement counts for its player, so the tiles add up to the placements and the points to the
+# score; a continued game's saved part may have been placed by players the test does not know.
+tally_adds_up() {
+  local tally tiles=0 points=0 entry rest
+  [ "$(field "$host_name" restored)" = 0 ] || return 0
+  tally="$(field "$host_name" tally)"
+  [ "$tally" != - ] || return 1
+  while IFS= read -r entry; do
+    rest="${entry##* }"; points=$((points + rest))
+    entry="${entry% *}"; tiles=$((tiles + ${entry##* }))
+  done < <(sed 's/, /\n/g' <<<"$tally")
+  [ "$tiles" = "$(field "$host_name" placements)" ] \
+    && [ "game over after $tiles placements, score $points" = "$(field "$host_name" message)" ]
+}
+
 echo "--- checks ($scenario)"
 case "$scenario" in
   normal)
@@ -197,6 +214,8 @@ case "$scenario" in
     check "everyone stayed" '[ "$(field "$host_name" players)" = "$players at the start, $players at the end" ]'
     for name in "${names[@]:1}"; do check "$name has the host's board" "same_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name saved the host's group" "same_group_as_host $name"; done
+    check "the statistics add up to the game" tally_adds_up
+    for name in "${names[@]:1}"; do check "$name got the host's statistics" "same_tally_as_host $name"; done
     if [ "$group" = founded ]; then
       check "the founded group kept its name" '[ "$(field "$host_name" group-title)" = "Wiesen & Wälder ‹b>" ]'
     fi

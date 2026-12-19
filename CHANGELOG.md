@@ -3,6 +3,18 @@
 All notable changes for players. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/). Every player in a game needs the same version.
 
+## [0.2.0] - 2026-12-19
+
+### Added
+- Statistics at the end of a game: the multiplayer screen lists every player with the tiles they placed and the points
+  their placements brought, as the host counted them. A continued game counts the earlier evenings too.
+
+### Changed
+- The lines above the "Multiplayer" tab on the start screen use the game's own lettering (like "Highscore" below the
+  mode tab) instead of outlined text.
+- Network protocol 9 and group files version 3 (older group files are still read, no progress is lost). Everyone at a
+  table needs this version; players on 0.1.0 are asked to update on the multiplayer screen.
+
 ## [0.1.0] - 2026-12-19
 
 First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Windows.
@@ -56,4 +68,5 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
 
+[0.2.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.2.0
 [0.1.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.1.0

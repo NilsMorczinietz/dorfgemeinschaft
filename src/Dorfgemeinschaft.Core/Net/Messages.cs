@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Session;
 
 namespace Dorfgemeinschaft.Net;
 
@@ -252,14 +255,26 @@ public sealed class DesyncMessage : NetMessage
     public int PlacementIndex { get; }
 }
 
-/// <summary>Host → all: the game has ended.</summary>
+/// <summary>Host → all: the game has ended, with what each player added to it (the host knows every placement's player).</summary>
 public sealed class GameOverMessage : NetMessage
 {
-    public GameOverMessage(int score) => Score = score;
+    public GameOverMessage(int score)
+        : this(score, Array.Empty<PlayerTally>())
+    {
+    }
+
+    public GameOverMessage(int score, IReadOnlyList<PlayerTally> tally)
+    {
+        Score = score;
+        Tally = tally ?? throw new ArgumentNullException(nameof(tally));
+    }
 
     public override MessageType Type => MessageType.GameOver;
 
     public int Score { get; }
+
+    /// <summary>Tiles and points per player, at most <see cref="GameTally.MaxEntries"/>.</summary>
+    public IReadOnlyList<PlayerTally> Tally { get; }
 }
 
 /// <summary>

@@ -63,6 +63,7 @@ public sealed class ClientSession
     private readonly Queue<byte[]> outgoingParts = new Queue<byte[]>();
     private readonly HashSet<Guid> copiesSent = new HashSet<Guid>();
     private readonly List<PlacementRecord> placements = new List<PlacementRecord>();
+    private readonly List<string> placers = new List<string>();
     private GroupStart? pendingStart;
     private double partTokens = PartsPerSecond;
     private long partsRefilledAt;
@@ -157,6 +158,15 @@ public sealed class ClientSession
 
     /// <summary>Every placement applied to the current game, in order: what the group saves.</summary>
     public IReadOnlyList<PlacementRecord> Placements => placements;
+
+    /// <summary>
+    /// Who placed each of <see cref="Placements"/>, by seat name. The host places the saved part of
+    /// a continued game itself, so who placed those is unknown here (""); the own group copy may know.
+    /// </summary>
+    public IReadOnlyList<string> Placers => placers;
+
+    /// <summary>Tiles and points per player as the host counted them, once the game is over; empty before.</summary>
+    public IReadOnlyList<PlayerTally> FinalTally { get; private set; } = Array.Empty<PlayerTally>();
 
     /// <summary>
     /// Asked once per offered group: this player's full copy of it, if this player is a member and
@@ -481,8 +491,9 @@ public sealed class ClientSession
                 awaitingAnswer = false;
                 LastPlaceRejection = rejected.Reason;
                 break;
-            case GameOverMessage when (State == ClientState.Playing || State == ClientState.Starting || State == ClientState.Resyncing) && !gameOverReceived:
+            case GameOverMessage over when (State == ClientState.Playing || State == ClientState.Starting || State == ClientState.Resyncing) && !gameOverReceived:
                 gameOverReceived = true;
+                FinalTally = over.Tally;
                 break;
             default:
                 Abort("The host sent an unexpected " + message!.Type + ".");
@@ -508,6 +519,7 @@ public sealed class ClientSession
 
         recordedEventsToApply = 0;
         placements.Clear();
+        placers.Clear();
         Start = pendingStart;
         pendingStart = null;
         game.StartNewGame(start.Seed, Start);
@@ -544,6 +556,7 @@ public sealed class ClientSession
             return;
         }
 
+        placers.Add(PlacementsApplied < (Start?.MovesToRestore ?? 0) ? string.Empty : names[message.PlayerIndex] ?? string.Empty);
         PlacementsApplied++;
         placements.Add(expected);
         LastPlacement = new PlacementMark(message.PlayerIndex, expected.Q, expected.R, PlacementsApplied);

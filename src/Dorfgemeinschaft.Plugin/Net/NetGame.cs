@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Launch;
 using Dorfgemeinschaft.Localization;
@@ -410,7 +411,7 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
                     Finish(
                         true,
                         $"game over after {session.PlacementsConfirmed} placements, score {adapter.Score}",
-                        GameOutcome.GameOver(session.PlacementsConfirmed, adapter.Score));
+                        GameOutcome.GameOver(session.PlacementsConfirmed, adapter.Score, session.Tally));
                 }
 
                 return;
@@ -459,7 +460,7 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
                 Finish(
                     true,
                     $"game over after {session.PlacementsApplied} placements, score {adapter.Score}",
-                    adapter.IsGameOver ? GameOutcome.GameOver(session.PlacementsApplied, adapter.Score) : GameOutcome.Of(OutcomeKind.EndedByHost));
+                    adapter.IsGameOver ? GameOutcome.GameOver(session.PlacementsApplied, adapter.Score, session.FinalTally) : GameOutcome.Of(OutcomeKind.EndedByHost));
                 return;
             case ClientState.Rejected when session.Rejection?.Reason == RejectReason.GameKeepsDiverging:
                 Finish(false, "this game kept drifting from the host's and was removed", GameOutcome.Of(OutcomeKind.KeptDrifting));
@@ -918,6 +919,7 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
             "progress-frozen-outside-games: " + SandboxState.SkippedProgressChanges.ToString(CultureInfo.InvariantCulture) + " changes skipped",
             "unlocks-for-next-game: " + deferredRewards.ToString(CultureInfo.InvariantCulture),
             $"recording: {(recordingPath == null ? "-" : Path.GetFileName(recordingPath))}",
+            "tally: " + TallyLine(host?.Tally ?? client?.FinalTally),
         };
         lines.AddRange(GroupResultLines());
 
@@ -951,6 +953,10 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
 
         Application.Quit();
     }
+
+    /// <summary>"anna 6 120, ben 6 90" (name, tiles, points), for the test scripts; "-" without a count.</summary>
+    private static string TallyLine(IReadOnlyList<PlayerTally>? tally) =>
+        tally == null || tally.Count == 0 ? "-" : string.Join(", ", tally.Select(t => t.ToString()));
 
     private void OnDestroy()
     {

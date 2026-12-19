@@ -30,7 +30,7 @@ public class GroupDeskTests
         var placements = begun.Restore.Concat(Enumerable.Range(begun.Restore.Count + 1, moves).Select(i => Move(i))).ToList();
         foreach (var desk in guests.Append(host))
         {
-            desk.Progressed(placements, reached, now + 10);
+            desk.Progressed(placements, null, reached, now + 10);
             if (finish)
             {
                 desk.Finished(900, reached, now + 20);
@@ -149,7 +149,7 @@ public class GroupDeskTests
         var anna = Desk("Anna");
         var ben = Desk("Ben");
         PlayEvening(anna, new[] { ben }, new[] { "Anna", "Ben" }, 3, Progress(), 1_000);
-        var longer = ben.Current!.RecordMoves(Moves(9), Progress(champion: 5), 2_000);
+        var longer = ben.Current!.RecordMoves(Moves(9), null, Progress(champion: 5), 2_000);
 
         anna.Suggest(Keys("Anna", "Eve"));
         Assert.Null(anna.Selected);
@@ -191,7 +191,7 @@ public class GroupDeskTests
     [Fact]
     public void ANewGameInsteadOfTheOpenOneDropsItButKeepsTheProgress()
     {
-        var desk = new GroupDesk(new[] { Sample(moves: 4).RecordMoves(Moves(4), Progress(champion: 2), 1_300) }, "steam:1");
+        var desk = new GroupDesk(new[] { Sample(moves: 4).RecordMoves(Moves(4), null, Progress(champion: 2), 1_300) }, "steam:1");
         desk.Suggest(new[] { "steam:1", "steam:2" });
         Assert.Equal(GroupPlan.Continue, desk.Plan);
         desk.NewGameWanted = true;
@@ -252,7 +252,7 @@ public class GroupDeskTests
         Assert.Equal(begun.Start.GameId, dora.Current.Open.Id);
         Assert.Equal(500, dora.Current.Open.Seed);
 
-        dora.Progressed(Moves(2), Progress(), 2_100);
+        dora.Progressed(Moves(2), null, Progress(), 2_100);
         Assert.Equal(2, dora.Current!.Open!.Moves.Count);
         Assert.DoesNotContain(begun.Start.GameId, dora.Current.Closed);
 
@@ -279,7 +279,7 @@ public class GroupDeskTests
         Assert.Empty(desk.TakeChanged());
         desk.Suggest(Keys("Anna"));
         desk.BeginAsHost(1, new[] { Player("Anna", 3_000) }, 3_000);
-        desk.Progressed(new List<PlacementRecord> { Move(1) }, Progress(), 3_100);
+        desk.Progressed(new List<PlacementRecord> { Move(1) }, null, Progress(), 3_100);
         Assert.Single(desk.TakeChanged());
         Assert.Empty(desk.TakeChanged());
     }

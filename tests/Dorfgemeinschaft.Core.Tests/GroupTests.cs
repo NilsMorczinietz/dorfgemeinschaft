@@ -28,7 +28,7 @@ public class GroupTests
         var group = Group.New(GroupId, 1_000, Progress())
             .WithMembers(new[] { new GroupMember("steam:1", "Nils", 1_000), new GroupMember("steam:2", "Anna", 1_000) })
             .StartGame(GameA, 77, Progress(), 1_100);
-        return group.RecordMoves(Moves(moves), Progress(landscaper: moves), 1_200);
+        return group.RecordMoves(Moves(moves), null, Progress(landscaper: moves), 1_200);
     }
 
     [Fact]
@@ -113,22 +113,22 @@ public class GroupTests
         Assert.Equal(6, continued.Open!.Length);
 
         // Placed again up to the third: the six saved ones stay.
-        var partway = continued.RecordMoves(Moves(3), Progress(), 3_100);
+        var partway = continued.RecordMoves(Moves(3), null, Progress(), 3_100);
         Assert.Equal(6, partway.Open!.Length);
 
         // Past them: the longer record takes over.
-        var further = partway.RecordMoves(Moves(8), Progress(), 3_200);
+        var further = partway.RecordMoves(Moves(8), null, Progress(), 3_200);
         Assert.Equal(8, further.Open!.Length);
 
         // Restoring stopped early and the game went another way: the new record counts.
         var other = Moves(3).Append(Move(99)).ToList();
-        Assert.Equal(4, partway.RecordMoves(other, Progress(), 3_300).Open!.Length);
+        Assert.Equal(4, partway.RecordMoves(other, null, Progress(), 3_300).Open!.Length);
     }
 
     [Fact]
     public void ANewGameDropsTheOpenOneButKeepsWhatItUnlocked()
     {
-        var group = Sample(moves: 4).RecordMoves(Moves(4), Progress(rewardState: 2), 1_300);
+        var group = Sample(moves: 4).RecordMoves(Moves(4), null, Progress(rewardState: 2), 1_300);
         var fresh = group.StartGame(GameB, 5, group.Progress, 1_400);
 
         Assert.Equal(GameB, fresh.Open!.Id);
@@ -157,7 +157,7 @@ public class GroupTests
     public void OfTwoDifferentOpenGamesTheNewerStaysAndTheOtherIsDropped()
     {
         var older = Sample(moves: 3);
-        var newer = Sample(moves: 1).StartGame(GameB, 9, Progress(), 5_000).RecordMoves(Moves(2), Progress(), 5_100);
+        var newer = Sample(moves: 1).StartGame(GameB, 9, Progress(), 5_000).RecordMoves(Moves(2), null, Progress(), 5_100);
 
         var merged = Group.Merge(older, newer);
         Assert.Equal(GameB, merged.Open!.Id);
@@ -177,7 +177,7 @@ public class GroupTests
 
         Assert.True(Group.AddsNothing(offered, Sample(moves: 3)));
         Assert.False(Group.AddsNothing(offered, Sample(moves: 6)));
-        Assert.False(Group.AddsNothing(offered, Sample(moves: 5).RecordMoves(Moves(5), Progress(champion: 2), 1_300)));
+        Assert.False(Group.AddsNothing(offered, Sample(moves: 5).RecordMoves(Moves(5), null, Progress(champion: 2), 1_300)));
         Assert.False(Group.AddsNothing(offered, Sample(moves: 5).WithMembers(new[] { new GroupMember("steam:9", "Ben", 1_000) })));
         Assert.True(Group.AddsNothing(offered, host));
     }
@@ -186,7 +186,7 @@ public class GroupTests
     public void GroupFilesKeepEverything()
     {
         var group = Sample(moves: 4).FinishGame(300, Progress(1, 9, 2), 2_000).StartGame(GameB, -12, Progress(1, 9, 2), 2_100)
-            .RecordMoves(Moves(2), Progress(1, 11, 2), 2_200);
+            .RecordMoves(Moves(2), null, Progress(1, 11, 2), 2_200);
 
         var file = GroupCodec.EncodeFile(group);
         Assert.True(GroupCodec.TryDecodeFile(file, out var read));

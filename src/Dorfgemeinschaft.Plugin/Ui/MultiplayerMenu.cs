@@ -43,8 +43,9 @@ internal sealed class MultiplayerMenu : MonoBehaviour
     private static readonly Vector3[] Corners = new Vector3[4];
     private const string LinkButtonName = "Dorfgemeinschaft_GitHub";
 
-    /// <summary>Space between the tab and the status lines above it.</summary>
-    private const float StatusGap = 10f;
+    /// <summary>Space between the tab and the status lines above it, and their distance from the right edge (as below the mode tab).</summary>
+    private const float StatusGap = 25f;
+    private const float StatusInset = 25f;
 
     private Func<MenuContent> source = () => new MenuContent();
     private Func<string?> statusSource = () => null;
@@ -286,7 +287,9 @@ internal sealed class MultiplayerMenu : MonoBehaviour
 
         // The entry: a copy of the mode tab, at the right edge above the bug report button.
         var tab = BuildTab(menu, modeTab.gameObject, navigationEntry != null ? navigationEntry.GetComponent<ButtonSound>() : null);
-        status = templates.StatusLines(menu.transform);
+        // The lines above the tab look like the "Highscore" line below the mode tab: plain, without an outline.
+        var highscoreLabel = menu.scoreScreen!.GetComponentsInChildren<TextMeshProUGUI>(true).FirstOrDefault(t => t.name == "Label_Highscore");
+        status = templates.StatusLines(menu.transform, highscoreLabel);
         board = templates.Popup(menu.transform, PopupPlace.Top, 900f, withInput: false);
         dialog = templates.Popup(menu.transform, PopupPlace.Center, 820f, withInput: true);
 
@@ -460,7 +463,7 @@ internal sealed class MultiplayerMenu : MonoBehaviour
         var tab = (RectTransform)entry!.transform;
         var rect = (RectTransform)status.transform;
         rect.sizeDelta = new Vector2(rect.sizeDelta.x, Mathf.Ceil(status.preferredHeight));
-        rect.anchoredPosition = new Vector2(-30f, tab.anchoredPosition.y + tab.rect.height + StatusGap);
+        rect.anchoredPosition = new Vector2(-StatusInset, tab.anchoredPosition.y + tab.rect.height + StatusGap);
     }
 
     /// <summary>The note stands on the board only: once any menu screen opens, it gives way.</summary>
@@ -888,8 +891,11 @@ internal sealed class MultiplayerMenu : MonoBehaviour
             label.color = Color.white;
         }
 
-        /// <summary>Right-aligned lines in the screen's text style, anchored at the bottom right of <paramref name="parent"/>.</summary>
-        public TextMeshProUGUI StatusLines(Transform parent)
+        /// <summary>
+        /// Right-aligned lines anchored at the bottom right of <paramref name="parent"/>, in the font, material and size of
+        /// <paramref name="look"/> (the game's "Highscore" line below the mode tab); the screen's text style without it.
+        /// </summary>
+        public TextMeshProUGUI StatusLines(Transform parent, TextMeshProUGUI? look)
         {
             var copy = UnityEngine.Object.Instantiate(text, parent, false);
             copy.name = "Dorfgemeinschaft_MultiplayerStatus";
@@ -909,6 +915,20 @@ internal sealed class MultiplayerMenu : MonoBehaviour
             label.enableAutoSizing = false;
             label.enableWordWrapping = false;
             label.fontSize = 30f;
+            if (look != null)
+            {
+                label.font = look.font;
+                label.fontSharedMaterial = look.fontSharedMaterial;
+                label.fontSize = look.fontSize;
+                label.fontStyle = FontStyles.Normal;
+                label.characterSpacing = look.characterSpacing;
+                label.lineSpacing = look.lineSpacing;
+            }
+            else
+            {
+                Plugin.Log.LogWarning("Multiplayer menu parts: no highscore line below the mode tab; the status lines keep the news screen's text style.");
+            }
+
             label.alignment = TextAlignmentOptions.BottomRight;
             label.color = Color.white;
             label.raycastTarget = false;
@@ -923,6 +943,10 @@ internal sealed class MultiplayerMenu : MonoBehaviour
             var entry = row.GetComponent<UiLeaderboardEntry>();
             entry.nameLabel.text = seat.Name;
             entry.scoreLabel.text = seat.Status;
+
+            // One line, growing to the left into the free space after the name ("40 tiles · 870 points").
+            entry.scoreLabel.enableWordWrapping = false;
+            entry.scoreLabel.overflowMode = TextOverflowModes.Overflow;
             var alpha = seat.Present ? 1f : 0.55f;
             entry.nameLabel.color = new Color(1f, 1f, 1f, alpha);
             entry.scoreLabel.color = new Color(1f, 1f, 1f, alpha);
