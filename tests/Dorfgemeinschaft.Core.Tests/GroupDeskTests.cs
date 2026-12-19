@@ -235,6 +235,44 @@ public class GroupDeskTests
     }
 
     [Fact]
+    public void EveryCopyRecordsTheHostsBeginningAndEndOfAGameWhateverItsOwnClockSays()
+    {
+        // Ben's clock is behind: his own copy would note other moments than Anna's.
+        var anna = Desk("Anna");
+        var ben = Desk("Ben");
+        var begun = anna.BeginAsHost(500, new[] { Player("Anna", 1_000), Player("Ben", 1_000) }, 1_000);
+        ben.BeginAsGuest(begun.Start, begun.Seed, 640);
+        Assert.Equal(1_000, ben.Current!.Open!.Started);
+        anna.Progressed(Moves(6), null, Progress(), 1_100);
+        ben.Progressed(Moves(6), null, Progress(), 740);
+
+        // Another evening: Ben's copy of the open game has been saved with another beginning (an older file); the host's counts.
+        var benLater = Desk("Ben", WithOpenStarted(ben.TakeChanged().Single(), 9));
+        var annaLater = Desk("Anna", anna.TakeChanged().ToArray());
+        annaLater.Suggest(Keys("Anna", "Ben"));
+        Assert.Equal(GroupPlan.Continue, annaLater.Plan);
+        var again = annaLater.BeginAsHost(1, new[] { Player("Anna", 5_000), Player("Ben", 5_000) }, 5_000);
+        benLater.BeginAsGuest(again.Start, again.Seed, 4_640);
+        Assert.Equal(1_000, benLater.Current!.Open!.Started);
+
+        // The game ends; the end is the host's moment (sent with the end of the game).
+        annaLater.Progressed(Moves(12), null, Progress(), 5_200);
+        benLater.Progressed(Moves(12), null, Progress(), 4_840);
+        annaLater.Finished(900, Progress(), 5_300);
+        benLater.Finished(900, Progress(), 5_300);
+        Assert.Equal(GameHistory.Hash(annaLater.Current!.History), GameHistory.Hash(benLater.Current!.History));
+        var record = Assert.Single(benLater.Current.History);
+        Assert.Equal((1_000L, 5_300L), (record.Started, record.Ended));
+    }
+
+    /// <summary>The group with its open game begun at another moment, as another computer may have saved it.</summary>
+    private static Group WithOpenStarted(Group group, long started)
+    {
+        var open = group.Open!;
+        return group.StartGame(open.Id, open.Seed, open.StartProgress, started, open.Unlocks, open.Settings, started);
+    }
+
+    [Fact]
     public void AGuestWithoutTheSavedPlacementsRecordsItsOwnFromTheRestoredGame()
     {
         var anna = Desk("Anna");

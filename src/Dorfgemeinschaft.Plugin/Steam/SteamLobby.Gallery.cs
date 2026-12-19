@@ -11,6 +11,7 @@ using Dorfgemeinschaft.Plugin.Net;
 using Dorfgemeinschaft.Plugin.Ui;
 using Dorfgemeinschaft.Plugin.Updates;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 using UnityEngine;
 
 namespace Dorfgemeinschaft.Plugin.Steam;
@@ -139,7 +140,7 @@ internal sealed partial class SteamLobby
         gallery = new GalleryState();
         stage = Stage.Idle;
         message = null;
-        confirmDiscard = false;
+        ResetLobbyPages();
         joinAfterCheck = 0;
         groupNameDraft = null;
         groupToDelete = null;
@@ -252,7 +253,43 @@ internal sealed partial class SteamLobby
             new("host-neue-partie-bestaetigen", (l, g) =>
             {
                 l.AtTable(g, Table.Host(hostLobby, GroupPlan.Continue, withOpenGame, everything));
-                l.confirmDiscard = true;
+                l.askNewGame = true;
+            }),
+            new("host-offene-partie-zurueckgestellt", (l, g) => l.AtTable(g, Table.Host(hostLobby, GroupPlan.NewGame, withOpenGame, everything, setAside: true))),
+
+            // The host chooses how the next game is played; everyone sees it.
+            new("host-modus-schnell", (l, g) => l.AtTable(g, Table.Host(hostLobby, GroupPlan.NewGame, friends, everything, settings: GameSettings.ForMode(SharedMode.Quick)))),
+            new("host-modus-schwierig", (l, g) => l.AtTable(g, Table.Host(hostLobby, GroupPlan.NewGame, friends, everything, settings: GameSettings.ForMode(SharedMode.Hard)))),
+            new("host-eigener-modus", (l, g) => l.AtTable(g, Table.Host(hostLobby, GroupPlan.NewGame, friends, everything, settings: GalleryRules))),
+            new("host-regeln-anpassen", (l, g) =>
+            {
+                l.AtTable(g, Table.Host(hostLobby, GroupPlan.NewGame, friends, everything, settings: GalleryRules));
+                l.lobbyPage = LobbyPage.Rules;
+            }),
+            new("gast-eigener-modus", (l, g) => l.AtTable(g, Table.Guest(hostLobby, 1, GroupPlan.NewGame, friends, everything, GalleryRules))),
+            new("gast-regeln-ansehen", (l, g) =>
+            {
+                l.AtTable(g, Table.Guest(hostLobby, 1, GroupPlan.NewGame, friends, everything, GalleryRules));
+                l.lobbyPage = LobbyPage.Rules;
+            }),
+
+            // The group's history, for everyone at the table.
+            new("verlauf", (l, g) =>
+            {
+                l.AtTable(g, Table.Host(hostLobby, GroupPlan.NewGame, friends, everything));
+                l.lobbyPage = LobbyPage.History;
+            }),
+            new("verlauf-seite-2", (l, g) =>
+            {
+                l.AtTable(g, Table.Guest(hostLobby, 1, GroupPlan.NewGame, friends, everything));
+                l.lobbyPage = LobbyPage.History;
+                l.historyPage = 1;
+            }),
+            new("verlauf-partie-details", (l, g) =>
+            {
+                l.AtTable(g, Table.Host(hostLobby, GroupPlan.NewGame, friends, everything));
+                l.lobbyPage = LobbyPage.History;
+                l.shownGame = friends.History[friends.History.Count - 2];
             }),
             new("host-neuling-in-der-gruppe", (l, g) => l.AtTable(g, Table.Host(
                 hostLobby.Append(Seat(3, "Tim")).ToArray(), GroupPlan.NewGame, friends, everything, newcomers: GalleryNewcomers))),
@@ -316,6 +353,7 @@ internal sealed partial class SteamLobby
             Original("original-spielauswahl", MainMenuScreenType.GameSelection),
             Original("original-klassisch", MainMenuScreenType.GameSelection_Classic),
             Original("original-eigene-regeln", MainMenuScreenType.GameSelection_Custom),
+            Original("original-eigene-regeln-einstellen", MainMenuScreenType.CustomMode_Configuration),
             Original("original-belohnungen", MainMenuScreenType.Rewards),
             Original("original-einstellungen", MainMenuScreenType.Settings),
             Original("original-einstellungen-sonstiges", MainMenuScreenType.Settings_Other),
@@ -359,7 +397,34 @@ internal sealed partial class SteamLobby
         var members = new[] { first, second, third }
             .Select((name, i) => new GroupMember("name:" + name.ToLowerInvariant(), name, 1_766_000_000L + i));
         var openGame = open ? new OpenGame(Guid.NewGuid(), 4711, progress, 1_766_000_000L, 1_766_003_600L, 64, 1830) : null;
-        return new Group(Guid.NewGuid(), 1_765_000_000L, 1_766_003_600L, members, progress, openGame, Array.Empty<Guid>(), 7, 3120, title);
+        var history = GalleryHistory(first, second, third);
+        return new Group(Guid.NewGuid(), 1_765_000_000L, 1_766_003_600L, members, progress, openGame, Array.Empty<Guid>(),
+            history.Count(r => r.Ending == GameEnding.Finished), history.Max(r => r.Score), title, history);
+    }
+
+    /// <summary>Custom rules as a group might play them: more water, no trains, a bigger stack.</summary>
+    private static GameSettings GalleryRules => GameSettings.ForMode(SharedMode.Custom)
+        .WithRule(CustomRule.Water, 8).WithRule(CustomRule.TrainTracks, 1).WithRule(CustomRule.TileStackHeight, 6);
+
+    /// <summary>Nine evenings of a group, two weeks apart from each other at most: every mode, one game dropped.</summary>
+    private static List<GameRecord> GalleryHistory(string first, string second, string third)
+    {
+        var games = new (SharedMode Mode, bool Finished, int Tiles, int Score, int Unlocked)[]
+        {
+            (SharedMode.Classic, true, 118, 2410, 3), (SharedMode.Classic, true, 131, 2890, 2), (SharedMode.Quick, true, 40, 980, 0),
+            (SharedMode.Classic, false, 37, 610, 1), (SharedMode.Hard, true, 76, 1450, 0), (SharedMode.Classic, true, 142, 3120, 2),
+            (SharedMode.Quick, true, 40, 1130, 0), (SharedMode.Custom, true, 96, 2260, 0), (SharedMode.Classic, true, 125, 2740, 1),
+        };
+        var names = new[] { first, second, third };
+        var start = new DateTimeOffset(2026, 11, 20, 19, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        return games.Select((game, i) =>
+        {
+            var began = start + (i * 3L * 86_400_000L) + (i % 2 * 3_600_000L);
+            var players = names.Select((name, n) => new PlayerTally(name, (game.Tiles / 3) + (n < game.Tiles % 3 ? 1 : 0), (game.Score / 3) + ((n - 1) * 37 * (i % 3)))).ToArray();
+            var settings = game.Mode == SharedMode.Custom ? GalleryRules : GameSettings.ForMode(game.Mode);
+            return new GameRecord(new Guid(i + 1, 0, 0, new byte[8]), began, began + (game.Tiles * 25_000L), settings,
+                game.Finished ? GameEnding.Finished : GameEnding.Abandoned, game.Score, game.Tiles, game.Unlocked, players);
+        }).ToList();
     }
 
     /// <summary>A board picture from an earlier test run (tools/group-test.sh), so the first card shows one; else the game's default picture.</summary>
@@ -477,8 +542,17 @@ internal sealed partial class SteamLobby
 
         public GroupProgress Everything { get; }
 
+        public GameSettings LobbySettings { get; private set; } = GameSettings.Classic;
+
+        public bool CanChooseSettings => IsHost && InLobby && LobbyPlan != GroupPlan.Continue && !WaitingForGroups;
+
+        public GameSettings? RememberedRules { get; private set; }
+
+        public bool OpenGameSetAside { get; private set; }
+
         public static Table Host(
-            IReadOnlyList<PlayerSeat> seats, GroupPlan plan, Group? group, GroupProgress everything, IReadOnlyList<string>? newcomers = null, bool waiting = false) =>
+            IReadOnlyList<PlayerSeat> seats, GroupPlan plan, Group? group, GroupProgress everything, IReadOnlyList<string>? newcomers = null, bool waiting = false,
+            GameSettings? settings = null, bool setAside = false) =>
             new Table(seats, 0, isHost: true, everything)
             {
                 InLobby = true,
@@ -486,10 +560,18 @@ internal sealed partial class SteamLobby
                 LobbyGroup = group,
                 Newcomers = newcomers ?? Array.Empty<string>(),
                 WaitingForGroups = waiting,
+                LobbySettings = settings ?? (plan == GroupPlan.Continue && group?.Open is { } open ? open.Settings : GameSettings.Classic),
+                OpenGameSetAside = setAside,
             };
 
-        public static Table Guest(IReadOnlyList<PlayerSeat> seats, int localPlayer, GroupPlan? plan, Group? group, GroupProgress everything) =>
-            new Table(seats, localPlayer, isHost: false, everything) { InLobby = true, LobbyPlan = plan, LobbyGroup = group };
+        public static Table Guest(IReadOnlyList<PlayerSeat> seats, int localPlayer, GroupPlan? plan, Group? group, GroupProgress everything, GameSettings? settings = null) =>
+            new Table(seats, localPlayer, isHost: false, everything)
+            {
+                InLobby = true,
+                LobbyPlan = plan,
+                LobbyGroup = group,
+                LobbySettings = settings ?? GameSettings.Classic,
+            };
 
         public static Table Playing(
             IReadOnlyList<PlayerSeat> seats, int localPlayer, bool isHost, bool playing, GroupProgress everything,
@@ -511,8 +593,33 @@ internal sealed partial class SteamLobby
         {
         }
 
-        public void StartNewGameInstead()
+        // The gallery's table follows the host's choices, so that its screens can be tried by hand too.
+        public void ChooseSettings(GameSettings settings)
         {
+            if (CanChooseSettings && settings != null)
+            {
+                LobbySettings = settings;
+                RememberedRules = settings.Mode == SharedMode.Custom ? settings : RememberedRules;
+            }
+        }
+
+        public void PlanNewGame()
+        {
+            if (IsHost && LobbyPlan == GroupPlan.Continue)
+            {
+                LobbyPlan = GroupPlan.NewGame;
+                OpenGameSetAside = true;
+            }
+        }
+
+        public void KeepOpenGame()
+        {
+            if (OpenGameSetAside && LobbyGroup?.Open is { } open)
+            {
+                LobbyPlan = GroupPlan.Continue;
+                OpenGameSetAside = false;
+                LobbySettings = open.Settings;
+            }
         }
 
         public void StartGame()

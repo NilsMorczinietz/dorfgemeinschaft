@@ -26,7 +26,7 @@ namespace Dorfgemeinschaft.Plugin.Ui;
 /// If the game's interface does not have what is needed, <see cref="GaveUp"/> becomes true and
 /// the simple panel takes over.
 /// </summary>
-internal sealed class MultiplayerMenu : MonoBehaviour
+internal sealed partial class MultiplayerMenu : MonoBehaviour
 {
     /// <summary>A screen number the game does not use.</summary>
     public const MainMenuScreenType ScreenType = (MainMenuScreenType)1455;
@@ -70,6 +70,10 @@ internal sealed class MultiplayerMenu : MonoBehaviour
     private TextMeshProUGUI? entryText;
     private Templates? templates;
     private string shownSignature = string.Empty;
+
+    /// <summary>What can be selected on the screen as drawn last, in order.</summary>
+    private List<Selectable> drawn = new List<Selectable>();
+    private string drawnPage = string.Empty;
     private string entryLabel = string.Empty;
     private float nextAttempt;
     private int attempts;
@@ -503,6 +507,13 @@ internal sealed class MultiplayerMenu : MonoBehaviour
     private void Render(MenuContent content)
     {
         var parent = screen!.transform;
+
+        // Keyboard and gamepad keep their place when the screen is redrawn (a rule slider moved, a tab chosen).
+        // Only on the same page: another one starts on its first button.
+        var page = content.Items.OfType<MenuHeading>().FirstOrDefault(h => h.IsTitle).Text ?? string.Empty;
+        var selectedBefore = page == drawnPage ? SelectedIndex(parent) : -1;
+        drawnPage = page;
+        var selectables = new List<Selectable>();
         foreach (Transform child in parent.Cast<Transform>().ToList())
         {
             if (child.gameObject != linkButton)
@@ -534,9 +545,19 @@ internal sealed class MultiplayerMenu : MonoBehaviour
                 case MenuCard[] cards:
                     templates!.Cards(parent, cards);
                     break;
+                case MenuModeTab[] tabs:
+                    selectables.AddRange(templates!.ModeTabs(parent, tabs));
+                    break;
+                case MenuRuleColumn[] columns:
+                    selectables.AddRange(templates!.Rules(parent, columns));
+                    break;
+                case MenuRow row when templates!.Row(parent, row) is { } clickable:
+                    selectables.Add(clickable);
+                    break;
                 case PanelButton[] buttons:
-                    var row = templates!.ButtonRow(parent, buttons);
-                    first ??= row.FirstOrDefault(button => button.interactable);
+                    var buttonRow = templates!.ButtonRow(parent, buttons);
+                    selectables.AddRange(buttonRow);
+                    first ??= buttonRow.FirstOrDefault(button => button.interactable);
                     break;
             }
         }
@@ -549,10 +570,19 @@ internal sealed class MultiplayerMenu : MonoBehaviour
 
         // Gamepad and keyboard start on the first button, as on the game's own screens.
         screen.defaultSelectable = first;
-        if (IsOpen && first != null)
+        var again = selectedBefore >= 0 && selectedBefore < selectables.Count && selectables[selectedBefore].interactable ? selectables[selectedBefore] : null;
+        drawn = selectables;
+        if (IsOpen && (again ?? first) is { } target)
         {
-            first.Select();
+            target.Select();
         }
+    }
+
+    /// <summary>Which of the parts drawn last has the keyboard's or gamepad's selection; -1 for none.</summary>
+    private int SelectedIndex(Transform parent)
+    {
+        var current = UnityEngine.EventSystems.EventSystem.current != null ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
+        return current == null || !current.transform.IsChildOf(parent) ? -1 : drawn.FindIndex(s => s != null && s.gameObject == current);
     }
 
     private static void SetButtonText(ButtonManager button, string text)
@@ -581,7 +611,7 @@ internal sealed class MultiplayerMenu : MonoBehaviour
     /// Clean copies of the game's interface parts, kept inactive in a holder object: they are
     /// copied again for every redraw, independent of what the game later does with its own.
     /// </summary>
-    private sealed class Templates
+    private sealed partial class Templates
     {
         private readonly Transform holder;
         private readonly GameObject heading;
@@ -685,6 +715,7 @@ internal sealed class MultiplayerMenu : MonoBehaviour
             templates.PrepareSaveCard();
             templates.FindModePage(holder);
             templates.FindCardDisplay(holder);
+            templates.FindSettingsParts(holder);
             return templates;
         }
 

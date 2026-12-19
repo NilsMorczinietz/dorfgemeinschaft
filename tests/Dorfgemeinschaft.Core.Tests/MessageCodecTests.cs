@@ -4,6 +4,7 @@ using System.Linq;
 using Dorfgemeinschaft.Core.Tests.Support;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Settings;
 using Xunit;
 
 namespace Dorfgemeinschaft.Core.Tests;
@@ -102,8 +103,8 @@ public class MessageCodecTests
         return new TheoryData<byte[]>
         {
             Patch(new WelcomeMessage(1), 1, 8),                                         // seat beyond MaxPlayers
-            Patch(new StartGameMessage(1, 2), 5, 0),                                    // zero players
-            Patch(new StartGameMessage(1, 2), 5, 9),                                    // too many players
+            Patch(new StartGameMessage(1, 2, GameSettings.Classic), 5, 0),                                    // zero players
+            Patch(new StartGameMessage(1, 2, GameSettings.Classic), 5, 9),                                    // too many players
             Patch(new RejectMessage(RejectReason.GameFull, ""), 1, 99),                 // unknown reason
             Patch(new PlaceRejectedMessage(PlaceRejectReason.StaleTile), 1, 0),         // unknown reason
             Patch(new PlaceRequestMessage(0, 0, 0, 0), 9, 6),                           // rotation 6

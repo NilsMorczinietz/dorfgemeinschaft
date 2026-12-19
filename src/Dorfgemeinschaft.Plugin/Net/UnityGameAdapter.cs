@@ -8,12 +8,13 @@ using Dorfgemeinschaft.Plugin.Recording;
 using Dorfgemeinschaft.Plugin.Sandbox;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 using UnityEngine;
 
 namespace Dorfgemeinschaft.Plugin.Net;
 
 /// <summary>
-/// Connects the session logic to the running game. Starts Classic games with a given seed, tells
+/// Connects the session logic to the running game. Starts games in the given mode with a given seed, tells
 /// when a tile is waiting, and places tiles through the same methods the game's own
 /// <c>AutoPlacer</c> uses, after checking the position the way the game does for its own input.
 /// Main thread only.
@@ -28,6 +29,7 @@ internal sealed class UnityGameAdapter : IGameAdapter
 
     private readonly GameRecorder recorder;
     private int? requestedSeed;
+    private GameSettings requestedSettings = GameSettings.Classic;
     private GroupStart? requestedStart;
     private bool startIssued;
     private bool gameReady;
@@ -54,15 +56,16 @@ internal sealed class UnityGameAdapter : IGameAdapter
 
     public int Score => gameReady && placer != null && placer.rewardSystem != null ? placer.rewardSystem.Score : 0;
 
-    /// <summary>A game is to be set up (also again, to rebuild it): seed and, in a group game, the group's start.</summary>
-    public event Action<int, GroupStart?>? Starting;
+    /// <summary>A game is to be set up (also again, to rebuild it): seed, settings and, in a group game, the group's start.</summary>
+    public event Action<int, GameSettings, GroupStart?>? Starting;
 
-    public void StartNewGame(int seed, GroupStart? start)
+    public void StartNewGame(int seed, GameSettings settings, GroupStart? start)
     {
         requestedSeed = seed;
+        requestedSettings = settings ?? throw new ArgumentNullException(nameof(settings));
         requestedStart = start;
         RotationCount.BySession = true;
-        Starting?.Invoke(seed, start);
+        Starting?.Invoke(seed, settings, start);
         startIssued = false;
         gameReady = false;
         sceneReadySince = -1f;
@@ -89,22 +92,26 @@ internal sealed class UnityGameAdapter : IGameAdapter
 
         if (startIssued)
         {
-            gameReady = true;
+            // The mode's set-up is over; a later game of the player's own is no business of the mod.
+            GameModeSetup.Pending = null;
+            Failure = GameModeSetup.Verify(requestedSettings);
+            gameReady = Failure == null;
             return;
         }
 
         var initiator = Resources.FindObjectsOfTypeAll<SaveGameLoadingInitiator>().FirstOrDefault();
-        var classic = initiator != null && initiator.saveFileManager != null
-            ? initiator.saveFileManager.GameModeById(GameModeId.Classic)
+        var mode = initiator != null && initiator.saveFileManager != null
+            ? initiator.saveFileManager.GameModeById(GameModeSetup.GameModeOf(requestedSettings.Mode))
             : null;
-        if (initiator == null || classic == null)
+        if (initiator == null || mode == null)
         {
-            Failure = "the game offers no way to start a Classic game (incompatible game version?)";
+            Failure = $"the game offers no way to start a game in the mode {requestedSettings.Mode} (incompatible game version?)";
             return;
         }
 
         // Everyone's game is built from exactly the same progress: the group's at the start of this
-        // game, or the new-player state. A group game then counts its challenges.
+        // game, or the new-player state. A group game then counts its challenges, and its unlocks
+        // follow the game's rule; a game built again (catching up) unlocks again at the same placement.
         var problem = ProgressBridge.Apply(requestedStart?.StartProgress ?? GroupProgress.Empty);
         if (problem != null)
         {
@@ -114,22 +121,25 @@ internal sealed class UnityGameAdapter : IGameAdapter
 
         if (requestedStart != null)
         {
-            SandboxState.BeginGroupGame();
+            SandboxState.BeginGroupGame(requestedStart.Unlocks);
         }
         else
         {
             SandboxState.FreezeProgress();
         }
 
-        // Same calls as the menu's "new game", after its confirmation dialogs.
+        // Same calls as the menu's "new game", after its confirmation dialogs. Modes with rules
+        // take the shared seed and (Custom) the host's rules while they are set up (GameModeSetup).
         GeneratorSeedPatch.NewGameSeed = requestedSeed;
+        GameModeSetup.Pending = new GameModeSetup.Request(requestedSeed.Value, requestedSettings);
         previousPlacerId = placer!.GetInstanceID();
         placer = null;
         previewer = null;
         tileStack = null;
         sceneReadySince = -1f;
         startIssued = true;
-        initiator.SetSelectedGameMode(classic);
+        Plugin.Log.LogInfo($"Starting a game: {requestedSettings.Describe()} ({mode.name}).");
+        initiator.SetSelectedGameMode(mode);
         initiator.NewGameInSelectedGameMode();
     }
 
@@ -536,6 +546,13 @@ internal sealed class UnityGameAdapter : IGameAdapter
 
         var session = OverwritingSingleton<GameSession>.Instance;
         entries.Add("mode:" + (session != null && session.GameMode != null ? (int)session.GameMode.id : -1));
+
+        // Modes with rules: the levels the game set itself up with (they decide tiles, quests, stack and borders).
+        if (session != null && session.GameMode != null && session.GameMode.usesCustomConfiguration)
+        {
+            entries.AddRange(GameModeSetup.RuleEntries());
+        }
+
         return StateHash.OfSet(entries);
     }
 

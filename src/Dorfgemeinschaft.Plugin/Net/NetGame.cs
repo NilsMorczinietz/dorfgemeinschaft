@@ -224,7 +224,7 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
         }
 
         // The player's own decision, not a failure.
-        host?.EndGame(adapter.Score);
+        host?.EndGame(adapter.Score, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         Finish(true, "left the game", GameOutcome.Of(OutcomeKind.Left));
     }
 
@@ -253,6 +253,7 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
         try
         {
             transport = setup.OpenTransport();
+            Application.quitting += CloseOnQuit;
         }
         catch (System.Net.Sockets.SocketException ex)
         {
@@ -395,7 +396,7 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
             case HostState.Playing when adapter.IsGameOver || (setup.Moves > 0 && session.PlacementsConfirmed >= setup.Moves):
                 // Who is still there counts now; after the end everyone is free to leave.
                 playersAtEnd = session.PlayerCount;
-                session.EndGame(adapter.Score);
+                session.EndGame(adapter.Score, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                 break;
             case HostState.Playing when setup.Bot && session.IsLocalTurn && !SomeoneIsCatchingUp:
                 PlayBotMove(HostSession.LocalPlayer);
@@ -880,7 +881,9 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
             Active = null;
         }
 
+        // Read before the group's game is closed: showing the group's progress afterwards clears what was noted.
         var deferredRewards = SandboxState.DeferredRewards.Count;
+        var unlockedInGame = SandboxState.UnlockedInGame.ToList();
         outcome = FinishGroupGame(outcome);
         transport?.Dispose();
         transport = null;
@@ -918,6 +921,8 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
             "direct-preference-writes-kept: " + SandboxState.DirectPreferenceWrites.ToString(CultureInfo.InvariantCulture),
             "progress-frozen-outside-games: " + SandboxState.SkippedProgressChanges.ToString(CultureInfo.InvariantCulture) + " changes skipped",
             "unlocks-for-next-game: " + deferredRewards.ToString(CultureInfo.InvariantCulture),
+            "unlocks-in-game: " + unlockedInGame.Count.ToString(CultureInfo.InvariantCulture)
+                + (unlockedInGame.Count > 0 ? " (" + string.Join(", ", unlockedInGame) + ")" : string.Empty),
             $"recording: {(recordingPath == null ? "-" : Path.GetFileName(recordingPath))}",
             "tally: " + TallyLine(host?.Tally ?? client?.FinalTally),
         };
@@ -958,8 +963,21 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
     private static string TallyLine(IReadOnlyList<PlayerTally>? tally) =>
         tally == null || tally.Count == 0 ? "-" : string.Join(", ", tally.Select(t => t.ToString()));
 
+    /// <summary>
+    /// The game window is being closed: the connection ends now, while Steam is still running. The game shuts Steam
+    /// down when its own <c>SteamManager</c> is destroyed, and in which order Unity destroys the objects is not defined.
+    /// </summary>
+    private void CloseOnQuit()
+    {
+        Application.quitting -= CloseOnQuit;
+        Plugin.Log.LogInfo("Net: the game is closing; the connection is closed first.");
+        transport?.Dispose();
+        transport = null;
+    }
+
     private void OnDestroy()
     {
+        Application.quitting -= CloseOnQuit;
         if (Active == this)
         {
             Active = null;

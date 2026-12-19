@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Groups;
 
@@ -43,12 +45,12 @@ public sealed class GroupOffer
     public Group? Group { get; }
 }
 
-/// <summary>What everyone sets the game up with: the group, the game's id and the progress it starts from.</summary>
+/// <summary>What everyone sets the game up with: the group, the game's id, the progress it starts from and the rule for its unlocks.</summary>
 public sealed class GroupStart
 {
-    public GroupStart(Group group, Guid gameId, GroupProgress startProgress, int movesToRestore)
+    public GroupStart(Group group, Guid gameId, GroupProgress startProgress, int movesToRestore, UnlockTiming unlocks)
     {
-        if (gameId == Guid.Empty || movesToRestore < 0 || movesToRestore > OpenGame.MaxMoves)
+        if (gameId == Guid.Empty || movesToRestore < 0 || movesToRestore > OpenGame.MaxMoves || !UnlockTimings.IsDefined(unlocks))
         {
             throw new ArgumentException("Invalid start.");
         }
@@ -57,6 +59,7 @@ public sealed class GroupStart
         GameId = gameId;
         StartProgress = startProgress ?? throw new ArgumentNullException(nameof(startProgress));
         MovesToRestore = movesToRestore;
+        Unlocks = unlocks;
     }
 
     /// <summary>A summary of the group: members, progress, finished games, statistics.</summary>
@@ -69,6 +72,12 @@ public sealed class GroupStart
 
     /// <summary>Placements of a continued game the host places again before anyone's turn.</summary>
     public int MovesToRestore { get; }
+
+    /// <summary>When what the game unlocks takes effect; the same for everyone, and for the placements placed again.</summary>
+    public UnlockTiming Unlocks { get; }
+
+    /// <summary>The same start with other members (somebody new took a seat).</summary>
+    public GroupStart WithGroup(Group group) => new GroupStart(group, GameId, StartProgress, MovesToRestore, Unlocks);
 }
 
 /// <summary>
@@ -82,10 +91,12 @@ public static class GroupCodec
     public const int MaxDocumentBytes = 256 * 1024;
 
     /// <summary>
-    /// Version 2 added the group's title, version 3 who placed each placement of the open game;
-    /// older files are still read (no title, nobody known).
+    /// Version 2 added the group's title, version 3 who placed each placement of the open game,
+    /// version 4 when the open game's unlocks take effect, version 5 the open game's settings and
+    /// the group's history; older files are still read (no title, nobody known, unlocks from the
+    /// next game on as they were played, Classic, no history).
     /// </summary>
-    public const int FileVersion = 3;
+    public const int FileVersion = 5;
 
     /// <summary>Stands for "who placed it is not known" in the placer index of a placement.</summary>
     private const byte UnknownPlacer = byte.MaxValue;
@@ -132,7 +143,7 @@ public static class GroupCodec
             return false;
         }
 
-        return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2, withPlacers: version >= 3), out group);
+        return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2, withPlacers: version >= 3, withUnlocks: version >= 4, withHistory: version >= 5), out group);
     }
 
     public static byte[] EncodeOffer(GroupOffer offer) => Document(w =>
@@ -182,6 +193,7 @@ public static class GroupCodec
         WriteGuid(w, start.GameId);
         WriteProgress(w, start.StartProgress);
         w.WriteInt32(start.MovesToRestore);
+        w.WriteByte((byte)start.Unlocks);
     });
 
     public static bool TryDecodeStart(byte[]? data, out GroupStart? start) => TryDecode(data, r =>
@@ -189,7 +201,8 @@ public static class GroupCodec
         var group = ReadGroup(r, withMoves: false);
         return group != null && TryReadGuid(r, out var gameId) && ReadProgress(r) is { } progress
             && r.TryReadInt32(out var restore) && restore >= 0 && restore <= OpenGame.MaxMoves
-            ? new GroupStart(group, gameId, progress, restore) : null;
+            && TryReadUnlocks(r, out var unlocks)
+            ? new GroupStart(group, gameId, progress, restore, unlocks) : null;
     }, out start);
 
     /// <summary>The members after somebody new took a seat in the running game.</summary>
@@ -245,6 +258,18 @@ public static class GroupCodec
     }
 
     private static void WriteGuid(PacketWriter w, Guid id) => w.WriteBytes(id.ToByteArray());
+
+    private static bool TryReadUnlocks(PacketReader r, out UnlockTiming unlocks)
+    {
+        unlocks = UnlockTiming.AtOnce;
+        if (!r.TryReadByte(out var value) || !UnlockTimings.IsDefined((UnlockTiming)value))
+        {
+            return false;
+        }
+
+        unlocks = (UnlockTiming)value;
+        return true;
+    }
 
     private static bool TryReadGuid(PacketReader r, out Guid id)
     {
@@ -455,6 +480,8 @@ public static class GroupCodec
             w.WriteInt64(open.Updated);
             w.WriteInt32(open.Length);
             w.WriteInt32(open.Score);
+            w.WriteByte((byte)open.Unlocks);
+            open.Settings.Write(w);
             var moves = withMoves && open.HasMoves;
             w.WriteBool(moves);
             if (moves)
@@ -477,11 +504,68 @@ public static class GroupCodec
         w.WriteInt32(group.GamesFinished);
         w.WriteInt32(group.BestScore);
         w.WriteString(group.Title);
+        w.WriteByte((byte)group.History.Count);
+        foreach (var record in group.History)
+        {
+            WriteRecord(w, record);
+        }
+    }
+
+    private static void WriteRecord(PacketWriter w, GameRecord record)
+    {
+        WriteGuid(w, record.Id);
+        w.WriteInt64(record.Started);
+        w.WriteInt64(record.Ended);
+        record.Settings.Write(w);
+        w.WriteByte((byte)record.Ending);
+        w.WriteInt32(record.Score);
+        w.WriteInt32(record.Tiles);
+        w.WriteInt32(record.Unlocked);
+        w.WriteByte((byte)record.Players.Count);
+        foreach (var player in record.Players)
+        {
+            w.WriteString(player.Name);
+            w.WriteInt32(player.Tiles);
+            w.WriteInt32(player.Points);
+        }
+    }
+
+    /// <summary>A history entry exactly as <see cref="WriteRecord"/> writes it; null for any value out of range.</summary>
+    private static GameRecord? ReadRecord(PacketReader r)
+    {
+        if (!TryReadGuid(r, out var id) || !r.TryReadInt64(out var started) || started < 0 || !r.TryReadInt64(out var ended) || ended < 0
+            || !GameSettings.TryRead(r, out var settings) || !r.TryReadByte(out var ending) || ending > (byte)GameEnding.Abandoned
+            || !r.TryReadInt32(out var score) || score < 0 || !r.TryReadInt32(out var tiles) || tiles < 0 || tiles > OpenGame.MaxMoves
+            || !r.TryReadInt32(out var unlocked) || unlocked < 0 || unlocked > GroupProgress.MaxRewards
+            || !r.TryReadByte(out var count) || count > GameTally.MaxEntries)
+        {
+            return null;
+        }
+
+        var players = new List<PlayerTally>(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (!r.TryReadString(out var name) || name.Length == 0 || PlayerName.Clean(name) != name || players.Exists(p => p.Name == name)
+                || !r.TryReadInt32(out var playerTiles) || playerTiles < 0 || playerTiles > OpenGame.MaxMoves
+                || !r.TryReadInt32(out var points) || points < 0)
+            {
+                return null;
+            }
+
+            players.Add(new PlayerTally(name, playerTiles, points));
+        }
+
+        return new GameRecord(id, started, ended, settings!, (GameEnding)ending, score, tiles, unlocked, players);
     }
 
     /// <param name="withTitle">False only for group files of version 1, written before groups had titles.</param>
     /// <param name="withPlacers">False only for group files before version 3, written before placements had their player.</param>
-    private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true, bool withPlacers = true)
+    /// <param name="withUnlocks">
+    /// False only for group files before version 4: their open game was begun when unlocks took
+    /// effect from the next game on, and is continued that way.
+    /// </param>
+    /// <param name="withHistory">False only for group files before version 5: Classic games, no history yet.</param>
+    private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true, bool withPlacers = true, bool withUnlocks = true, bool withHistory = true)
     {
         if (!TryReadGuid(r, out var id) || !r.TryReadInt64(out var created) || !r.TryReadInt64(out var lastPlayed)
             || ReadMembers(r) is not { } members || ReadProgress(r) is not { } progress || !r.TryReadBool(out var hasOpen))
@@ -495,7 +579,14 @@ public static class GroupCodec
             if (!TryReadGuid(r, out var gameId) || !r.TryReadInt32(out var seed) || ReadProgress(r) is not { } startProgress
                 || !r.TryReadInt64(out var started) || !r.TryReadInt64(out var updated)
                 || !r.TryReadInt32(out var length) || length < 0 || length > OpenGame.MaxMoves
-                || !r.TryReadInt32(out var score) || !r.TryReadBool(out var hasMoves))
+                || !r.TryReadInt32(out var score))
+            {
+                return null;
+            }
+
+            var unlocks = UnlockTiming.NextGame;
+            GameSettings? settings = GameSettings.Classic;
+            if ((withUnlocks && !TryReadUnlocks(r, out unlocks)) || (withHistory && !GameSettings.TryRead(r, out settings)) || !r.TryReadBool(out var hasMoves))
             {
                 return null;
             }
@@ -526,7 +617,7 @@ public static class GroupCodec
                     return null;
                 }
 
-                open = new OpenGame(gameId, seed, startProgress, started, updated, moves, placers);
+                open = new OpenGame(gameId, seed, startProgress, started, updated, moves, placers, unlocks, settings);
                 if (open.Score != score)
                 {
                     return null;
@@ -539,7 +630,7 @@ public static class GroupCodec
                     return null;
                 }
 
-                open = new OpenGame(gameId, seed, startProgress, started, updated, length, score);
+                open = new OpenGame(gameId, seed, startProgress, started, updated, length, score, unlocks, settings);
             }
         }
 
@@ -571,6 +662,32 @@ public static class GroupCodec
             return null;
         }
 
-        return new Group(id, created, lastPlayed, members, progress, open, closed, finished, best, title);
+        var history = new List<GameRecord>();
+        if (withHistory)
+        {
+            if (!r.TryReadByte(out var historyCount) || historyCount > GameHistory.MaxGames)
+            {
+                return null;
+            }
+
+            for (var i = 0; i < historyCount; i++)
+            {
+                if (ReadRecord(r) is not { } record)
+                {
+                    return null;
+                }
+
+                history.Add(record);
+            }
+
+            // Stored in order (by end, then id); anything else was not written by this format.
+            var ordered = GameHistory.Order(history);
+            if (ordered.Count != history.Count || !ordered.SequenceEqual(history))
+            {
+                return null;
+            }
+        }
+
+        return new Group(id, created, lastPlayed, members, progress, open, closed, finished, best, title, history);
     }
 }

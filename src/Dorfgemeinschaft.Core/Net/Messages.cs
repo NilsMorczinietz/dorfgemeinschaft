@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Net;
 
@@ -26,6 +27,7 @@ public enum MessageType
     Beacon = 17,
     DocumentPart = 18,
     GroupReply = 19,
+    LobbySettings = 20,
 }
 
 /// <summary>What a document sent in parts (<see cref="DocumentPartMessage"/>) contains.</summary>
@@ -138,10 +140,11 @@ public sealed class RejectMessage : NetMessage
 /// <summary>Host → all: start a new game with this tile generator seed.</summary>
 public sealed class StartGameMessage : NetMessage
 {
-    public StartGameMessage(int seed, int playerCount, bool catchUp = false)
+    public StartGameMessage(int seed, int playerCount, GameSettings settings, bool catchUp = false)
     {
         Seed = seed;
         PlayerCount = playerCount;
+        Settings = settings ?? throw new System.ArgumentNullException(nameof(settings));
         CatchUp = catchUp;
     }
 
@@ -149,10 +152,27 @@ public sealed class StartGameMessage : NetMessage
 
     public int Seed { get; }
 
+    /// <summary>How the game is played (mode, rules); everyone sets it up exactly so.</summary>
+    public GameSettings Settings { get; }
+
     public int PlayerCount { get; }
 
     /// <summary>The game is already running: the record of what happened so far follows once the game is set up.</summary>
     public bool CatchUp { get; }
+}
+
+/// <summary>
+/// Host → guests, in the lobby only: the settings the host has chosen for the next game so far,
+/// for everyone to see while they wait. Shown, never applied: the game starts with what
+/// <see cref="StartGameMessage"/> says.
+/// </summary>
+public sealed class LobbySettingsMessage : NetMessage
+{
+    public LobbySettingsMessage(GameSettings settings) => Settings = settings ?? throw new System.ArgumentNullException(nameof(settings));
+
+    public override MessageType Type => MessageType.LobbySettings;
+
+    public GameSettings Settings { get; }
 }
 
 /// <summary>Client → host: my game is set up; these are the generator values it ended up with.</summary>
@@ -263,10 +283,11 @@ public sealed class GameOverMessage : NetMessage
     {
     }
 
-    public GameOverMessage(int score, IReadOnlyList<PlayerTally> tally)
+    public GameOverMessage(int score, IReadOnlyList<PlayerTally> tally, long ended = 0)
     {
         Score = score;
         Tally = tally ?? throw new ArgumentNullException(nameof(tally));
+        Ended = ended >= 0 ? ended : throw new ArgumentOutOfRangeException(nameof(ended));
     }
 
     public override MessageType Type => MessageType.GameOver;
@@ -275,6 +296,9 @@ public sealed class GameOverMessage : NetMessage
 
     /// <summary>Tiles and points per player, at most <see cref="GameTally.MaxEntries"/>.</summary>
     public IReadOnlyList<PlayerTally> Tally { get; }
+
+    /// <summary>When the game ended on the host (Unix milliseconds; 0: not told), so that every group history records the same moment.</summary>
+    public long Ended { get; }
 }
 
 /// <summary>

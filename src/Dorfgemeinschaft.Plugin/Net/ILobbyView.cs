@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Plugin.Net;
 
@@ -44,11 +45,27 @@ internal interface ILobbyView
     /// <summary>Every reward and challenge of the game in its new-player state (the "of 85" in the group line).</summary>
     GroupProgress Everything { get; }
 
+    /// <summary>How the next game is played, as everyone at the table sees it.</summary>
+    GameSettings LobbySettings { get; }
+
+    /// <summary>Host in the lobby: the settings may be changed (not for a game that is continued).</summary>
+    bool CanChooseSettings { get; }
+
+    /// <summary>Host: the custom rules chosen last, given back when the custom mode is chosen again.</summary>
+    GameSettings? RememberedRules { get; }
+
+    /// <summary>Host: a new game is set up although the group has an open one (dropped only when the new one starts).</summary>
+    bool OpenGameSetAside { get; }
+
     void Leave();
 
     void ChangeGroup();
 
-    void StartNewGameInstead();
+    void ChooseSettings(GameSettings settings);
+
+    void PlanNewGame();
+
+    void KeepOpenGame();
 
     void StartGame();
 }

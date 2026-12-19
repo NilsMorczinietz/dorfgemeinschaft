@@ -23,7 +23,7 @@ internal sealed class FaultInjectingAdapter : IGameAdapter
     /// <summary>True once the fault has been reported.</summary>
     public bool Injected { get; private set; }
 
-    public void StartNewGame(int seed, Dorfgemeinschaft.Groups.GroupStart? start) => game.StartNewGame(seed, start);
+    public void StartNewGame(int seed, Dorfgemeinschaft.Settings.GameSettings settings, Dorfgemeinschaft.Groups.GroupStart? start) => game.StartNewGame(seed, settings, start);
 
     public bool TryGetGenerator(out int seed, out int increment, out int contentHash) => game.TryGetGenerator(out seed, out increment, out contentHash);
 

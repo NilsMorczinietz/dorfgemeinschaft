@@ -5,6 +5,7 @@ using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Protocol;
 using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Session;
 
@@ -71,6 +72,8 @@ public sealed class HostSession
     private readonly List<byte[]> record = new List<byte[]>();
     private PendingMove? pending;
     private int gameSeed;
+    private GameSettings gameSettings = GameSettings.Classic;
+    private GameSettings? lobbySettings;
     private int generatorSeed;
     private int generatorStep;
     private int contentHash;
@@ -197,6 +200,12 @@ public sealed class HostSession
     /// <summary>What the current game was set up with; null outside group games.</summary>
     public GroupStart? Start => start;
 
+    /// <summary>How the current game is played (Classic before the first start).</summary>
+    public GameSettings Settings => gameSettings;
+
+    /// <summary>What the host has shown the lobby for the next game (<see cref="ShowSettings"/>); null before.</summary>
+    public GameSettings? LobbySettings => lobbySettings;
+
     /// <summary>
     /// True when every guest has answered the current group offer (or has taken too long): copies
     /// that differ from the host's are in, so the game may start.
@@ -242,6 +251,9 @@ public sealed class HostSession
     /// <summary>Tiles and points per player so far; sent to everyone with the end of the game.</summary>
     public IReadOnlyList<PlayerTally> Tally => GameTally.Count(placements, placers);
 
+    /// <summary>When the game ended (Unix milliseconds, as given to <see cref="EndGame"/>); 0 before.</summary>
+    public long Ended { get; private set; }
+
     /// <summary>The group key of a seat: from the transport where it knows one (Steam ID), else from the name.</summary>
     public string? KeyOf(int seat) => seat >= 0 && seat < players.Count ? players[seat].Key : null;
 
@@ -284,17 +296,45 @@ public sealed class HostSession
         return false;
     }
 
-    /// <summary>Closes the lobby and has everyone set up a new game with this seed.</summary>
-    public void StartGame(int seed) => StartGame(seed, null, null);
+    /// <summary>Closes the lobby and has everyone set up a new Classic game with this seed.</summary>
+    public void StartGame(int seed) => StartGame(seed, GameSettings.Classic, null, null);
+
+    /// <summary>
+    /// Shows everyone in the lobby (and whoever joins it later) how the next game will be played.
+    /// Only shown: the game is set up with the settings given to <see cref="StartGame(int, GameSettings, GroupStart, IReadOnlyList{PlacementRecord}, IReadOnlyList{string})"/>.
+    /// </summary>
+    public void ShowSettings(GameSettings settings)
+    {
+        if (settings == null || State != HostState.Lobby || settings.Equals(lobbySettings))
+        {
+            return;
+        }
+
+        lobbySettings = settings;
+        var packet = MessageCodec.Encode(new LobbySettingsMessage(settings));
+        foreach (var player in players)
+        {
+            if (player.Active && player.Index != LocalPlayer)
+            {
+                transport.Send(player.Peer, packet);
+            }
+        }
+    }
 
     /// <summary>
     /// Closes the lobby and has everyone set up a new game with this seed and, in a group game,
     /// with the group's progress. The placements of a continued game in <paramref name="restore"/>
     /// are placed again before anyone's turn; each is checked against its saved control values.
     /// </summary>
+    /// <param name="settings">How the game is played; a continued game keeps the settings it was begun with.</param>
     /// <param name="restorePlacers">Who placed each of <paramref name="restore"/> ("" if unknown); missing entries count as unknown.</param>
-    public void StartGame(int seed, GroupStart? groupStart, IReadOnlyList<PlacementRecord>? restore, IReadOnlyList<string>? restorePlacers = null)
+    public void StartGame(int seed, GameSettings settings, GroupStart? groupStart, IReadOnlyList<PlacementRecord>? restore, IReadOnlyList<string>? restorePlacers = null)
     {
+        if (settings == null)
+        {
+            throw new ArgumentNullException(nameof(settings));
+        }
+
         if (State != HostState.Lobby)
         {
             return;
@@ -302,6 +342,7 @@ public sealed class HostSession
 
         State = HostState.Starting;
         gameSeed = seed;
+        gameSettings = settings;
         generatorKnown = false;
         start = groupStart;
         startDocument = groupStart != null ? GroupCodec.EncodeStart(groupStart) : null;
@@ -327,9 +368,9 @@ public sealed class HostSession
             }
         }
 
-        Broadcast(new StartGameMessage(seed, players.Count));
-        game.StartNewGame(seed, groupStart);
-        log("Starting a game for " + Int(PlayerCount) + " players" + (toRestore.Count > 0 ? ", continuing after " + Int(toRestore.Count) + " placements." : "."));
+        Broadcast(new StartGameMessage(seed, players.Count, settings));
+        game.StartNewGame(seed, settings, groupStart);
+        log("Starting a game (" + settings.Describe() + ") for " + Int(PlayerCount) + " players" + (toRestore.Count > 0 ? ", continuing after " + Int(toRestore.Count) + " placements." : "."));
     }
 
     /// <summary>The group's members changed during the game (somebody new took a seat): everyone gets the new list.</summary>
@@ -341,7 +382,7 @@ public sealed class HostSession
         }
 
         var group = start.Group.WithMembers(members);
-        start = new GroupStart(group, start.GameId, start.StartProgress, start.MovesToRestore);
+        start = start.WithGroup(group);
         startDocument = GroupCodec.EncodeStart(start);
         var parts = DocumentAssembler.Split(DocumentKind.GroupMembers, GroupCodec.EncodeMembers(group.Members));
         foreach (var player in players)
@@ -410,7 +451,8 @@ public sealed class HostSession
         return true;
     }
 
-    public void EndGame(int score)
+    /// <summary>The game is over: everyone gets the score, the tally and <paramref name="ended"/> (Unix milliseconds, for the group history).</summary>
+    public void EndGame(int score, long ended = 0)
     {
         if (State != HostState.Playing && State != HostState.Starting)
         {
@@ -419,7 +461,8 @@ public sealed class HostSession
 
         State = HostState.Over;
         pending = null;
-        Broadcast(new GameOverMessage(score, Tally));
+        Broadcast(new GameOverMessage(score, Tally, Math.Max(0L, ended)));
+        Ended = Math.Max(0L, ended);
         log("Game over.");
     }
 
@@ -725,6 +768,11 @@ public sealed class HostSession
         transport.Send(peer, MessageCodec.Encode(new WelcomeMessage(player.Index)));
         BroadcastSeats();
         SendOffer(player, now);
+        if (lobbySettings != null)
+        {
+            transport.Send(peer, MessageCodec.Encode(new LobbySettingsMessage(lobbySettings)));
+        }
+
         log("Player " + Int(player.Index) + " joined.");
     }
 
@@ -781,7 +829,7 @@ public sealed class HostSession
         }
 
         SendStart(seat);
-        transport.Send(peer, MessageCodec.Encode(new StartGameMessage(gameSeed, players.Count, catchUp: true)));
+        transport.Send(peer, MessageCodec.Encode(new StartGameMessage(gameSeed, players.Count, gameSettings, catchUp: true)));
         RecordEvent(new SeatChangedMessage(seat.Index, SeatStatus.CatchingUp, CurrentPlayer, seat.Name));
         log("Player " + Int(seat.Index) + " joined the running game and is catching up.");
     }
@@ -899,7 +947,7 @@ public sealed class HostSession
         }
 
         SendStart(player);
-        transport.Send(player.Peer, MessageCodec.Encode(new StartGameMessage(gameSeed, players.Count, catchUp: true)));
+        transport.Send(player.Peer, MessageCodec.Encode(new StartGameMessage(gameSeed, players.Count, gameSettings, catchUp: true)));
         RecordEvent(new SeatChangedMessage(player.Index, SeatStatus.CatchingUp, CurrentPlayer, player.Name));
     }
 

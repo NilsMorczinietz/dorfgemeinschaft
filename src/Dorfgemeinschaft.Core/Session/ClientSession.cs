@@ -5,6 +5,7 @@ using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Protocol;
 using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Session;
 
@@ -156,6 +157,12 @@ public sealed class ClientSession
     /// <summary>What the current game was set up with; null outside group games. The member list follows changes.</summary>
     public GroupStart? Start { get; private set; }
 
+    /// <summary>How the current game is played, as the host's start said (Classic before the first start).</summary>
+    public GameSettings Settings { get; private set; } = GameSettings.Classic;
+
+    /// <summary>What the host shows for the next game while in the lobby; null until the host has said.</summary>
+    public GameSettings? LobbySettings { get; private set; }
+
     /// <summary>Every placement applied to the current game, in order: what the group saves.</summary>
     public IReadOnlyList<PlacementRecord> Placements => placements;
 
@@ -167,6 +174,9 @@ public sealed class ClientSession
 
     /// <summary>Tiles and points per player as the host counted them, once the game is over; empty before.</summary>
     public IReadOnlyList<PlayerTally> FinalTally { get; private set; } = Array.Empty<PlayerTally>();
+
+    /// <summary>When the host ended the game (Unix milliseconds); 0 before the end or when the host did not say.</summary>
+    public long FinalEnded { get; private set; }
 
     /// <summary>
     /// Asked once per offered group: this player's full copy of it, if this player is a member and
@@ -344,7 +354,7 @@ public sealed class ClientSession
                     return;
                 }
 
-                Start = new GroupStart(Start.Group.WithMembers(members!), Start.GameId, Start.StartProgress, Start.MovesToRestore);
+                Start = Start.WithGroup(Start.Group.WithMembers(members!));
                 break;
             case DocumentKind.GroupCopy:
                 Abort("The host sent a group copy.");
@@ -471,6 +481,12 @@ public sealed class ClientSession
             case StartGameMessage start when State == ClientState.Lobby || State == ClientState.Resyncing:
                 StartGame(start);
                 break;
+            case LobbySettingsMessage shown when State == ClientState.Lobby:
+                LobbySettings = shown.Settings;
+                break;
+            case LobbySettingsMessage:
+                // Sent just before the host started; the start says what counts.
+                break;
             case BeginMessage begin when State == ClientState.Starting && readySent:
                 State = ClientState.Playing;
                 CurrentPlayer = begin.FirstPlayer;
@@ -494,6 +510,7 @@ public sealed class ClientSession
             case GameOverMessage over when (State == ClientState.Playing || State == ClientState.Starting || State == ClientState.Resyncing) && !gameOverReceived:
                 gameOverReceived = true;
                 FinalTally = over.Tally;
+                FinalEnded = over.Ended;
                 break;
             default:
                 Abort("The host sent an unexpected " + message!.Type + ".");
@@ -522,7 +539,8 @@ public sealed class ClientSession
         placers.Clear();
         Start = pendingStart;
         pendingStart = null;
-        game.StartNewGame(start.Seed, Start);
+        Settings = start.Settings;
+        game.StartNewGame(start.Seed, start.Settings, Start);
     }
 
     private void ApplySeat(SeatChangedMessage seat)

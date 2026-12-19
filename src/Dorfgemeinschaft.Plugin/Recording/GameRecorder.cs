@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using BepInEx;
+using Dorfgemeinschaft.Plugin.Sandbox;
 using Dorfgemeinschaft.Recording;
 using UnityEngine;
 
@@ -115,10 +116,29 @@ internal sealed class GameRecorder : IDisposable
 
     /// <summary>
     /// Checksum of what quests decided by now: every open quest (where, which, how far), the
-    /// counters the reward system keeps and the level of every challenge. Taken right after a
-    /// placement, when the game has processed the quests for it.
+    /// counters the reward system keeps, the level of every challenge and the rewards a group game
+    /// unlocked so far. Taken right after a placement, when the game has processed the quests for it.
     /// </summary>
     public static int QuestState(TilePlacer placer)
+    {
+        var hash = QuestStateWithoutUnlocks(placer);
+
+        // Only once a group game has unlocked something: every earlier recording and every saved
+        // placement of an open game keeps its value, and a game unlocking at another placement shows up there.
+        var unlocked = SandboxState.UnlockedInGame;
+        if (SandboxState.InGroupGame && unlocked.Count > 0)
+        {
+            hash.Add(unlocked.Count);
+            foreach (var id in unlocked)
+            {
+                hash.Add(id);
+            }
+        }
+
+        return hash.Value;
+    }
+
+    private static StateHash QuestStateWithoutUnlocks(TilePlacer placer)
     {
         var hash = new StateHash();
         var rewards = placer.rewardSystem;
@@ -143,7 +163,7 @@ internal sealed class GameRecorder : IDisposable
         hash.Add(quests?.Count ?? -1);
         if (quests == null)
         {
-            return hash.Value;
+            return hash;
         }
 
         foreach (var watcher in quests)
@@ -169,7 +189,7 @@ internal sealed class GameRecorder : IDisposable
             }
         }
 
-        return hash.Value;
+        return hash;
     }
 
     /// <summary>The stack of the loaded game scene, also while the game has it switched off (menu open).</summary>

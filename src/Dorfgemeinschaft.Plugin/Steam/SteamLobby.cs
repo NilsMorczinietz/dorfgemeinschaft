@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Linq;
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Localization;
 using Dorfgemeinschaft.Plugin.Net;
@@ -9,6 +10,7 @@ using Dorfgemeinschaft.Plugin.Recording;
 using Dorfgemeinschaft.Plugin.Ui;
 using Dorfgemeinschaft.Plugin.Updates;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 using Steamworks;
 using UnityEngine;
 
@@ -59,8 +61,6 @@ internal sealed partial class SteamLobby : MonoBehaviour
     private float nextMemberRefresh;
     private bool hidden;
 
-    /// <summary>The host asked for a new game although the group has an open one: confirm first.</summary>
-    private bool confirmDiscard;
     private GUIStyle? title;
     private GUIStyle? text;
     private GUIStyle? small;
@@ -84,7 +84,7 @@ internal sealed partial class SteamLobby : MonoBehaviour
 
     /// <param name="recorder">Recorder of the running game.</param>
     /// <param name="joinAfterStart">Lobby from an invitation accepted while the game was closed.</param>
-    /// <param name="selfTestResultPath">Development check: host a lobby, look at it, leave, report to this file and quit.</param>
+    /// <param name="selfTestResultPath">Development check: host a lobby, look at it, leave, host again, report to this file and quit with the lobby open.</param>
     /// <param name="galleryFolder">Development tool: show every state of the screen with made-up tables, save a picture of each here and quit.</param>
     public static SteamLobby Launch(GameRecorder recorder, ulong? joinAfterStart, string? selfTestResultPath = null, string? galleryFolder = null)
     {
@@ -201,7 +201,12 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 NextSelfTestStep();
                 break;
             case 6 when stage == Stage.Idle && NetGame.Active == null && waited > 1f:
-                FinishSelfTest(true, "menu entry and screen built, lobby hosted from it, shown with one member and left");
+                // Hosted again: the game window is then closed with the lobby open, as a player may do.
+                Host();
+                NextSelfTestStep();
+                break;
+            case 7 when stage == Stage.InGame && net != null && memberCount == 1 && waited > 2f:
+                FinishSelfTest(true, "menu entry and screen built, lobby hosted from it, shown with one member and left; hosted again and the game closed");
                 return;
         }
 
@@ -463,7 +468,13 @@ internal sealed partial class SteamLobby : MonoBehaviour
             title = TableTitle(net) + " · " + net.PlayerCount.ToString(CultureInfo.InvariantCulture) + "/" + MaxPlayers.ToString(CultureInfo.InvariantCulture);
         }
 
-        content.Title(title);
+        // At the table the page draws its own title (the lobby's tabs stand above it).
+        if (stage != Stage.InGame || net == null)
+        {
+            content.Title(title);
+            ResetLobbyPages();
+        }
+
         switch (stage)
         {
             case Stage.WaitingForSteam:
@@ -486,7 +497,7 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 content.Text(Localizer.T(UiText.Joining));
                 break;
             case Stage.InGame when net != null:
-                AddGame(content, net);
+                AddGame(content, net, title);
                 break;
         }
 
@@ -501,6 +512,8 @@ internal sealed partial class SteamLobby : MonoBehaviour
         {
             groupNameDraft = null;
             groupToDelete = null;
+            askNewGame = false;
+            shownGame = null;
             content.Dialog = null;
         }
 
@@ -585,56 +598,26 @@ internal sealed partial class SteamLobby : MonoBehaviour
         }
     }
 
-    private void AddGame(MenuContent content, ILobbyView net)
+    private void AddGame(MenuContent content, ILobbyView net, string title)
     {
-        var seats = net.Seats;
-        if (seats.Count == 0)
+        if (net.Seats.Count == 0)
         {
             // A guest before the host has answered.
+            content.Title(title);
             content.Text(Localizer.T(UiText.Connecting));
             content.Buttons(new PanelButton(Localizer.T(UiText.Leave), net.Leave));
             return;
         }
 
-        foreach (var seat in seats)
-        {
-            content.Seat(new MenuSeat(
-                seat.Index,
-                seat.Index == net.LocalPlayer ? seat.Name + " (" + Localizer.T(UiText.You) + ")" : seat.Name,
-                SeatStatusText(seat, net),
-                seat.Index == net.LocalPlayer,
-                seat.Present));
-        }
-
         if (net.InLobby)
         {
-            AddAbsentMembers(content, net);
-            AddGroup(content, net);
-            if (net.IsHost)
-            {
-                AddHostChoices(content, net);
-            }
-            else
-            {
-                content.Text(Localizer.T(UiText.WaitingForHost));
-            }
-
-            // The game's rewards screen shows the group's state while in the lobby (NetGame.ShowLobbyProgress).
-            if (net.LobbyPlan != null && !menu.GaveUp)
-            {
-                content.Buttons(
-                    new PanelButton(Localizer.T(UiText.ShowUnlocks), () => menu.OpenRewards()),
-                    new PanelButton(Localizer.T(UiText.Leave), net.Leave));
-            }
-            else
-            {
-                content.Buttons(new PanelButton(Localizer.T(UiText.Leave), net.Leave));
-            }
-
+            AddLobby(content, net, title);
             return;
         }
 
-        confirmDiscard = false;
+        ResetLobbyPages();
+        content.Title(title);
+        AddSeats(content, net);
         if (!net.IsPlaying)
         {
             content.Text(Localizer.T(UiText.SettingUpGame));
@@ -657,6 +640,20 @@ internal sealed partial class SteamLobby : MonoBehaviour
         content.Buttons(new PanelButton(Localizer.T(net.IsHost ? UiText.EndGame : UiText.Leave), net.Leave));
     }
 
+    /// <summary>The players at the table, the local one marked.</summary>
+    private static void AddSeats(MenuContent content, ILobbyView net)
+    {
+        foreach (var seat in net.Seats)
+        {
+            content.Seat(new MenuSeat(
+                seat.Index,
+                seat.Index == net.LocalPlayer ? seat.Name + " (" + Localizer.T(UiText.You) + ")" : seat.Name,
+                SeatStatusText(seat, net),
+                seat.Index == net.LocalPlayer,
+                seat.Present));
+        }
+    }
+
     /// <summary>The title strip at a table: the group's name ("New group" before its first game), else just "Multiplayer".</summary>
     private static string TableTitle(ILobbyView net)
     {
@@ -666,61 +663,6 @@ internal sealed partial class SteamLobby : MonoBehaviour
         }
 
         return net.LobbyPlan == GroupPlan.NewGroup ? Localizer.T(UiText.GroupNew) : Localizer.T(UiText.MenuEntry);
-    }
-
-    /// <summary>What the group has, in one line (its name is in the title strip): the same for host and guests.</summary>
-    private static void AddGroup(MenuContent content, ILobbyView net)
-    {
-        var group = net.LobbyGroup;
-        if (net.LobbyPlan == null || group == null)
-        {
-            return;
-        }
-
-        var everything = net.Everything;
-        content.Text(net.LobbyPlan == GroupPlan.Continue && group.Open != null
-            ? Localizer.F(UiText.GroupOpenGame, group.Open.Length, group.Open.Score)
-            : Localizer.F(UiText.GroupInfo, group.Progress.CompletedFrom(everything).UnlockedRewards, everything.Rewards.Count, group.GamesFinished));
-    }
-
-    private void AddHostChoices(MenuContent content, ILobbyView net)
-    {
-        var waiting = net.WaitingForGroups;
-        if (confirmDiscard && net.LobbyPlan == GroupPlan.Continue)
-        {
-            content.Text(Localizer.T(UiText.DiscardQuestion));
-            content.Buttons(
-                new PanelButton(Localizer.T(UiText.Back), () => confirmDiscard = false),
-                new PanelButton(Localizer.T(UiText.DiscardAndStart), () =>
-                {
-                    confirmDiscard = false;
-                    net.StartNewGameInstead();
-                }, net.CanStartGame));
-            return;
-        }
-
-        confirmDiscard = false;
-
-        // The group was chosen on its card; only groups beyond the cards need the lobby's switch.
-        var invite = new PanelButton(Localizer.T(UiText.InviteFriends), Invite, net.PlayerCount < MaxPlayers);
-        content.Buttons((gallery?.Groups ?? Groups()).Count > MaxGroupCards
-            ? new[] { invite, new PanelButton(Localizer.T(UiText.ChangeGroup), net.ChangeGroup, !waiting) }
-            : new[] { invite });
-        if (net.LobbyPlan == GroupPlan.Continue)
-        {
-            content.Buttons(
-                new PanelButton(Localizer.T(UiText.ContinueGame), net.StartGame, net.CanStartGame && !waiting),
-                new PanelButton(Localizer.T(UiText.NewGame), () => confirmDiscard = true, net.CanStartGame && !waiting));
-        }
-        else
-        {
-            content.Buttons(new PanelButton(Localizer.T(UiText.StartGame), net.StartGame, net.CanStartGame && !waiting));
-        }
-
-        if (waiting)
-        {
-            content.Text(Localizer.T(UiText.GroupsSyncing));
-        }
     }
 
     private static string SeatStatusText(PlayerSeat seat, ILobbyView net) => seat.Status switch
@@ -762,7 +704,8 @@ internal sealed partial class SteamLobby : MonoBehaviour
 
         var rows = new PanelRows();
         var first = true;
-        foreach (var item in BuildContent().Items)
+        var shown = BuildContent();
+        foreach (var item in shown.Items)
         {
             switch (item)
             {
@@ -773,6 +716,24 @@ internal sealed partial class SteamLobby : MonoBehaviour
                         rows.Text(Localizer.T(UiText.PanelHint), small, Hint);
                     }
 
+                    first = false;
+                    break;
+                case MenuModeTab[] tabs:
+                    rows.Buttons(tabs.Select(t => new PanelButton((t.Selected ? "• " : string.Empty) + t.Name, t.Click ?? (() => { }), t.Click != null)).ToArray());
+                    break;
+                case MenuRuleColumn[] columns:
+                    foreach (var column in columns)
+                    {
+                        rows.Text(column.Title, text, Hint);
+                        AddFallbackRules(rows, column.Rules, text);
+                    }
+
+                    break;
+                case MenuRow row when row.Click != null:
+                    rows.Buttons(new PanelButton(row.Text + " – " + row.Details, row.Click));
+                    break;
+                case MenuRow row:
+                    rows.Text(row.Text + " – " + row.Details, text, row.Faded ? Hint : Color.white);
                     break;
                 case MenuText line:
                     rows.Text(line.Text, text, line.Kind == MenuTextKind.Notice ? Notice : Color.white);
@@ -793,8 +754,21 @@ internal sealed partial class SteamLobby : MonoBehaviour
                     rows.Buttons(buttons);
                     break;
             }
+        }
 
-            first = false;
+        // A question of the screen (a game's details, a new game instead of the open one) below the rest.
+        if (shown.Dialog is { Input: null } dialog && groupNameDraft == null)
+        {
+            rows.Text(dialog.Title, title, Notice);
+            if (dialog.Text.Length > 0)
+            {
+                rows.Text(dialog.Text, text, Color.white);
+            }
+
+            if (dialog.Buttons.Length > 0)
+            {
+                rows.Buttons(dialog.Buttons);
+            }
         }
 
         // The panel has no text field: a new group takes the suggested name.
@@ -804,6 +778,22 @@ internal sealed partial class SteamLobby : MonoBehaviour
         }
 
         ModPanel.Track(rows.Draw(new Vector2(12f, 12f), PanelWidth));
+    }
+
+    /// <summary>The fallback panel's rules: a line each, with − and + for the host.</summary>
+    private static void AddFallbackRules(PanelRows rows, MenuRule[] rules, GUIStyle style)
+    {
+        foreach (var rule in rules)
+        {
+            rows.Text(rule.Name + ": " + rule.Value, style, Color.white);
+            if (rule.Change is { } change)
+            {
+                var level = rule.Level;
+                rows.Buttons(
+                    new PanelButton("−", () => change(level - 1), level > SettingsCatalog.MinRuleLevel),
+                    new PanelButton("+", () => change(level + 1), level < SettingsCatalog.MaxRuleLevel));
+            }
+        }
     }
 
     private void OnDestroy()

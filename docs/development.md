@@ -57,7 +57,8 @@ and game settings). Never start a test while you play.
 
 `UI_LANGUAGE=German` (or `English`) in front of a test shows the mod's texts in that language;
 `NAMES="anna ben" tools/net-test.sh …` plays with these instance names and `WINDOW=1920x1200` sets the size of the
-test windows. Screenshots of every instance land in `BepInEx/Dorfgemeinschaft/net-result-<name>.png`. Every test puts
+test windows. `MODE=classic|quick|hard|custom|custom:<12 levels 1-9>` sets the mode the host chooses for a new game;
+the test then also checks that every instance ran with these settings and keeps the same group history. Screenshots of every instance land in `BepInEx/Dorfgemeinschaft/net-result-<name>.png`. Every test puts
 the game's own window settings (size, full screen) back afterwards.
 
 A real game between two Steam accounts cannot be automated; it needs a second account with its own copy of the game.

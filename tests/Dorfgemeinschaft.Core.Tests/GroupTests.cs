@@ -232,11 +232,15 @@ public class GroupTests
         Assert.Equal(9, number);
         Assert.Equal(GroupCodec.EncodeFile(group), GroupCodec.EncodeFile(copy!));
 
-        var start = new GroupStart(group.Summary(), GameA, Progress(2), 3);
-        Assert.True(GroupCodec.TryDecodeStart(GroupCodec.EncodeStart(start), out var readStart));
-        Assert.Equal(GameA, readStart!.GameId);
-        Assert.Equal(3, readStart.MovesToRestore);
-        Assert.Equal(Progress(2), readStart.StartProgress);
+        foreach (var unlocks in new[] { UnlockTiming.AtOnce, UnlockTiming.NextGame })
+        {
+            var start = new GroupStart(group.Summary(), GameA, Progress(2), 3, unlocks);
+            Assert.True(GroupCodec.TryDecodeStart(GroupCodec.EncodeStart(start), out var readStart));
+            Assert.Equal(GameA, readStart!.GameId);
+            Assert.Equal(3, readStart.MovesToRestore);
+            Assert.Equal(Progress(2), readStart.StartProgress);
+            Assert.Equal(unlocks, readStart.Unlocks);
+        }
 
         Assert.True(GroupCodec.TryDecodeMembers(GroupCodec.EncodeMembers(group.Members), out var members));
         Assert.Equal(group.Members.Select(m => m.Key), members!.Select(m => m.Key));
@@ -259,7 +263,7 @@ public class GroupTests
             GroupCodec.EncodeFile(Sample(5)),
             GroupCodec.EncodeCopy(2, Sample(5)),
             GroupCodec.EncodeOffer(new GroupOffer(1, GroupPlan.NewGame, Sample(5))),
-            GroupCodec.EncodeStart(new GroupStart(Sample(2), GameB, Progress(), 2)),
+            GroupCodec.EncodeStart(new GroupStart(Sample(2), GameB, Progress(), 2, UnlockTiming.NextGame)),
             GroupCodec.EncodeMembers(Sample().Members),
         };
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Plugin.Ui;
 
@@ -73,6 +74,93 @@ internal sealed class MenuCard
     public bool IsNew => Title == "+";
 }
 
+/// <summary>One of the game mode tabs over the lobby, like the tabs over the game's own mode pages.</summary>
+internal sealed class MenuModeTab
+{
+    public MenuModeTab(SharedMode mode, string name, bool selected, Action? click)
+    {
+        Mode = mode;
+        Name = name;
+        Selected = selected;
+        Click = click;
+    }
+
+    public SharedMode Mode { get; }
+
+    /// <summary>The mode's name, for the simple panel (the menu shows the game's icon).</summary>
+    public string Name { get; }
+
+    public bool Selected { get; }
+
+    /// <summary>Null: shown, but not to be chosen (a guest, or a game that is continued).</summary>
+    public Action? Click { get; }
+}
+
+/// <summary>One rule of the custom mode with the game's slider: its icon and name, its value, its level.</summary>
+internal sealed class MenuRule
+{
+    public MenuRule(CustomRule rule, string name, string value, int level, Action<int>? change)
+    {
+        Rule = rule;
+        Name = name;
+        Value = value;
+        Level = level;
+        Change = change;
+    }
+
+    public CustomRule Rule { get; }
+
+    public string Name { get; }
+
+    /// <summary>The level as the game shows it ("75%", "OFF", "∞").</summary>
+    public string Value { get; }
+
+    public int Level { get; }
+
+    /// <summary>Called with the new level when the slider is let go; null: only shown.</summary>
+    public Action<int>? Change { get; }
+}
+
+/// <summary>A column of rules under a strip, like the game's "Probabilities" and "Other".</summary>
+internal sealed class MenuRuleColumn
+{
+    public MenuRuleColumn(string title, MenuRule[] rules)
+    {
+        Title = title;
+        Rules = rules;
+    }
+
+    public string Title { get; }
+
+    public MenuRule[] Rules { get; }
+}
+
+/// <summary>A row like a player's seat, for a game in the group's history: icon, a line on each side, a click for its details.</summary>
+internal sealed class MenuRow
+{
+    public MenuRow(SharedMode mode, string text, string details, bool faded, Action? click)
+    {
+        Mode = mode;
+        Text = text;
+        Details = details;
+        Faded = faded;
+        Click = click;
+    }
+
+    /// <summary>The game mode whose icon the row shows.</summary>
+    public SharedMode Mode { get; }
+
+    public string Text { get; }
+
+    /// <summary>The right-hand column.</summary>
+    public string Details { get; }
+
+    /// <summary>Drawn paler, like a player who left (a game that was not played to its end).</summary>
+    public bool Faded { get; }
+
+    public Action? Click { get; }
+}
+
 /// <summary>
 /// What the multiplayer menu shows, independent of how it is drawn: the game-styled menu screen
 /// (<see cref="MultiplayerMenu"/>) and the simple fallback panel draw the same content. Built anew
@@ -103,6 +191,14 @@ internal sealed class MenuContent
     /// <summary>One row of buttons sharing the width.</summary>
     public void Buttons(params PanelButton[] buttons) => items.Add(buttons);
 
+    /// <summary>The game mode tabs, in a row like over the game's own mode pages.</summary>
+    public void ModeTabs(params MenuModeTab[] tabs) => items.Add(tabs);
+
+    /// <summary>Rules with the game's sliders, in columns side by side.</summary>
+    public void Rules(params MenuRuleColumn[] columns) => items.Add(columns);
+
+    public void Row(MenuRow row) => items.Add(row);
+
     /// <summary>Everything visible, as text: equal signatures need no redraw.</summary>
     public string Signature()
     {
@@ -129,6 +225,31 @@ internal sealed class MenuContent
                             .Append(card.Picture != null ? card.Picture.GetInstanceID().ToString(CultureInfo.InvariantCulture) : "0");
                     }
 
+                    break;
+                case MenuModeTab[] tabs:
+                    text.Append('M');
+                    foreach (var tab in tabs)
+                    {
+                        text.Append('|').Append((int)tab.Mode).Append(tab.Selected ? "*" : ".").Append(tab.Click != null ? "+" : "-");
+                    }
+
+                    break;
+                case MenuRuleColumn[] columns:
+                    text.Append('R');
+                    foreach (var column in columns)
+                    {
+                        text.Append("|#").Append(column.Title);
+                        foreach (var rule in column.Rules)
+                        {
+                            text.Append('|').Append((int)rule.Rule).Append('=').Append(rule.Level.ToString(CultureInfo.InvariantCulture))
+                                .Append('/').Append(rule.Name).Append('/').Append(rule.Value).Append(rule.Change != null ? "+" : "-");
+                        }
+                    }
+
+                    break;
+                case MenuRow row:
+                    text.Append("W|").Append((int)row.Mode).Append('|').Append(row.Text).Append('|').Append(row.Details).Append('|')
+                        .Append(row.Faded).Append('|').Append(row.Click != null);
                     break;
                 case PanelButton[] buttons:
                     text.Append('B');

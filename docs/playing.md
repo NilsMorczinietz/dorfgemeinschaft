@@ -40,16 +40,24 @@ longer one). Deleting a group only removes your copy; the others keep theirs.
 
 1. Click a group's card (or found a new group).
 2. **Invite friends** opens the Steam overlay; pick your friends there.
-3. When everyone is there, press **Start game**, or, if the group has an unfinished game, **Continue** (its tiles are
-   placed again in fast motion, then the host is on turn) or **New game** (the open one is dropped after a question; its
-   unlocks stay).
+3. Choose how to play with the game's mode tabs at the top: **Classic**, **Quick**, **Hard** or **Custom**. Custom
+   opens the game's twelve rule sliders (**Standard** and **Random** included); a slider counts when you let go of it.
+   Everyone at the table sees your choice at once. The line below the players says what the game will be, and whether
+   the mode unlocks anything (Custom does not, as in the game itself).
+4. When everyone is there, press **Start game**, or, if the group has an unfinished game, **Continue** (its tiles are
+   placed again in fast motion, then the host is on turn; it keeps its mode) or **New game**. After a question, New
+   game sets the open game aside and frees the tabs; **Keep playing** brings it back until the new game starts. Then
+   the open game is dropped (its unlocks stay) and noted as abandoned in the history.
 
 <p align="center">
   <img src="images/lobby.webp" alt="Lobby of a group with an unfinished game" width="85%">
 </p>
 
-The lobby lists who is there, the group's progress and, pale, the members who are not (yet) there. **Unlocks** opens the
-game's own rewards screen with the group's challenges and unlocks. Two players are enough to start; latecomers can be
+The lobby lists who is there and, pale, the members who are not (yet) there. **Unlocks** opens the game's own rewards
+screen with the group's challenges and unlocks. **History** lists the group's games, newest first: mode, date, points
+and tiles, and above them the number of finished games, the best and the average score. Click a game for its details:
+when it ended, the rules it was played with, what it unlocked and each player's tiles and points. Maps are not kept.
+Guests see the same tabs, rules and history, but only the host chooses. Two players are enough to start; latecomers can be
 invited during the game and catch up.
 
 <p align="center">
@@ -77,7 +85,8 @@ of the mod; if something differs, the message names the reason.
 - <kbd>G</kbd> pings the spot under the mouse: red rings spread there for six seconds and the name tag lights up for
   everyone. Tags whose spot is off screen wait at the edge with an arrow; clicking one moves the view there.
 - There is no undo: a placed tile stays placed.
-- Unlocks reached during a game count from the group's next game on, so that every board stays the same.
+- Unlocks reached during a game take effect at once, as in a game of your own, for everyone at the same tile. (A game
+  your group began before version 0.3.0 still counts them from the group's next game on, until it is finished.)
 
 <p align="center">
   <img src="images/in-game.webp" alt="A shared game with four players" width="85%">

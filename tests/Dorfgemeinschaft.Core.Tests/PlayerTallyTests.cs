@@ -60,9 +60,9 @@ public class PlayerTallyTests
         Assert.False(MessageCodec.TryDecode(Packet(new PlayerTally("<b>", 3, 40)), out _));
         Assert.False(MessageCodec.TryDecode(Packet(new PlayerTally("Anna", MessageCodec.MaxRecordedEvents + 1, 40)), out _));
 
-        // A negative count, and more entries than there may be.
+        // A negative count (the points end 8 bytes before the packet: the end time follows), and more entries than there may be.
         var negative = Packet(new PlayerTally("Anna", 3, 40));
-        negative[negative.Length - 1] = 0xFF;
+        negative[negative.Length - 1 - 8] = 0xFF;
         Assert.False(MessageCodec.TryDecode(negative, out _));
         var many = Packet(Enumerable.Range(0, GameTally.MaxEntries).Select(i => new PlayerTally("P" + i, 1, 1)).ToArray());
         many[5]++;
@@ -72,6 +72,21 @@ public class PlayerTallyTests
         var cut = new GameOverMessage(1, Enumerable.Range(0, GameTally.MaxEntries + 3).Select(i => new PlayerTally("P" + i, 1, 1)).ToArray());
         Assert.True(MessageCodec.TryDecode(MessageCodec.Encode(cut), out decoded));
         Assert.Equal(GameTally.MaxEntries, Assert.IsType<GameOverMessage>(decoded).Tally.Count);
+    }
+
+    [Fact]
+    public void TheEndOfTheGameIsTheHosts()
+    {
+        var packet = MessageCodec.Encode(new GameOverMessage(500, new[] { new PlayerTally("Anna", 3, 40) }, 1_766_000_000_123));
+        Assert.True(MessageCodec.TryDecode(packet, out var decoded));
+        Assert.Equal(1_766_000_000_123, Assert.IsType<GameOverMessage>(decoded).Ended);
+
+        // Before the end time, a cut packet; a negative time is refused.
+        Assert.False(MessageCodec.TryDecode(packet.Take(packet.Length - 1).ToArray(), out _));
+        packet[packet.Length - 1] = 0xFF;
+        packet[packet.Length - 8] = 0xFF;
+        Assert.False(MessageCodec.TryDecode(packet, out _));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GameOverMessage(1, Array.Empty<PlayerTally>(), -1));
     }
 
     [Fact]
@@ -110,7 +125,8 @@ public class PlayerTallyTests
 
         Assert.True(GroupCodec.TryDecodeFile(GroupTitleTests.OldFile(2, oldBody), out var read));
         Assert.Equal(new[] { "", "", "" }, read!.Open!.Placers);
-        Assert.Equal(GroupCodec.EncodeFile(group), GroupCodec.EncodeFile(read));
+        Assert.Equal(UnlockTiming.NextGame, read.Open.Unlocks);
+        Assert.Equal(GroupCodec.EncodeFile(UnlockTimingTests.WithRule(group, UnlockTiming.NextGame)), GroupCodec.EncodeFile(read));
 
         // The current version needs the players: without them the file is broken.
         Assert.False(GroupCodec.TryDecodeFile(GroupTitleTests.OldFile(GroupCodec.FileVersion, oldBody), out _));

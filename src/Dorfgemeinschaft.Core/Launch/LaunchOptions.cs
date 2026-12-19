@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Launch;
 
@@ -89,6 +91,18 @@ public sealed class LaunchOptions
 
     /// <summary>Host: the group to play with (see <see cref="GroupChoice"/>).</summary>
     public GroupChoice Group { get; private set; }
+
+    /// <summary>
+    /// Host, test runs only (with <c>-dorf-bot</c>): the rule for unlocks of a new game. The old rule
+    /// (<see cref="UnlockTiming.NextGame"/>) checks how games begun before 0.3.0 are continued.
+    /// </summary>
+    public UnlockTiming Unlocks { get; private set; }
+
+    /// <summary>
+    /// Host, test runs only (with <c>-dorf-bot</c>): how a new game is played, in the short form of
+    /// <see cref="GameSettings.Parse"/> ("classic", "quick", "hard", "custom" or "custom:" and twelve rule levels).
+    /// </summary>
+    public GameSettings Settings { get; private set; } = GameSettings.Classic;
 
     /// <summary>Distinguishes the instances of one machine in file names. Lower-case letters, digits and '-'.</summary>
     public string Name { get; private set; } = string.Empty;
@@ -198,6 +212,27 @@ public sealed class LaunchOptions
                     default:
                         return "-dorf-group must be auto, new, latest or founded";
                 }
+            case "-dorf-unlocks":
+                switch (value)
+                {
+                    case "at-once":
+                        Unlocks = UnlockTiming.AtOnce;
+                        return null;
+                    case "next-game":
+                        Unlocks = UnlockTiming.NextGame;
+                        return null;
+                    default:
+                        return "-dorf-unlocks must be at-once or next-game";
+                }
+            case "-dorf-mode":
+                var settings = GameSettings.Parse(value);
+                if (settings == null)
+                {
+                    return "-dorf-mode must be classic, quick, hard, custom or custom: and 12 levels 1-9";
+                }
+
+                Settings = settings;
+                return null;
             case "-dorf-name":
                 Name = value;
                 return IsValidName(value) ? null : "-dorf-name must be 1 to 16 characters of a-z, 0-9 and '-'";
@@ -248,6 +283,16 @@ public sealed class LaunchOptions
             return "-dorf-fault is only for unattended runs with -dorf-bot";
         }
 
+        if (seen.Contains("-dorf-unlocks") && !Bot)
+        {
+            return "-dorf-unlocks is only for unattended runs with -dorf-bot";
+        }
+
+        if (seen.Contains("-dorf-mode") && !Bot)
+        {
+            return "-dorf-mode is only for unattended runs with -dorf-bot";
+        }
+
         if (Fault == InjectedFault.Desync && Role != NetRole.Client)
         {
             return "-dorf-fault desync is only valid for a client";
@@ -255,7 +300,7 @@ public sealed class LaunchOptions
 
         if (Role == NetRole.Client)
         {
-            foreach (var hostOnly in new[] { "-dorf-players", "-dorf-seed", "-dorf-moves", "-dorf-group" })
+            foreach (var hostOnly in new[] { "-dorf-players", "-dorf-seed", "-dorf-moves", "-dorf-group", "-dorf-unlocks", "-dorf-mode" })
             {
                 if (seen.Contains(hostOnly))
                 {

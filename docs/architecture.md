@@ -8,7 +8,7 @@ game plays a move: every player runs the normal game, the mod decides **who** ma
 
 | Project | Target | Role |
 |---|---|---|
-| `Dorfgemeinschaft.Core` | `net472` and `net10.0` | Everything that can be decided without the game: messages and their encoding, host and guest sessions, turn order, groups and their file format, recordings, launch options, update manifests and signatures, texts. No Unity, no game references, unit-tested (about 380 tests) and built in CI. |
+| `Dorfgemeinschaft.Core` | `net472` and `net10.0` | Everything that can be decided without the game: messages and their encoding, host and guest sessions, turn order, game settings, groups and their file format and history, recordings, launch options, update manifests and signatures, texts. No Unity, no game references, unit-tested (about 450 tests) and built in CI. |
 | `Dorfgemeinschaft.Plugin` | `net472` | A thin BepInEx 5 adapter: Harmony patches on the game, the Steam and TCP transports, the menu and the in-game interface, the isolated profile. |
 
 Every build of the plugin runs `tools/StrippingCheck`: the game ships a stripped Unity, so the build fails if the plugin
@@ -77,14 +77,30 @@ flowchart LR
 ```
 
 A group (`Core/Groups`) holds its members, its progress (unlocks and challenge levels), at most one unfinished game
-(seed, start state, move log) and the ids of finished games. Files are versioned and checksummed; older versions stay
+(seed, settings, start state, move log), the ids of finished games and a history of its last 50 games (settings, result,
+each player's tiles and points; no maps). Files are versioned and checksummed; older versions stay
 readable. When members meet, the host merges the copies: for every unlock and challenge the furthest state wins, of two
-unfinished games the longer one, and finished or dropped games never come back.
+unfinished games the longer one, and finished or dropped games never come back. Histories are united by game id; the
+end of a game is timed by the host, so every copy records the same entry.
 
 Before a game starts, the mod sets the game's progress to exactly the group's start state (`ProgressBridge`), because
 which tiles appear depends on it: quest tiles only enter the stack once their reward is unlocked. Unlocks reached during
-a game are deferred to the group's next game, so that a challenge finishing one move earlier on one machine cannot change
-the tiles there.
+a game take effect at once, as in a game of one's own: challenges advance with the same placements in the same order on
+every machine (the checksum of every placement covers them), so every game unlocks at the same placement. The mod sets
+the reward directly in memory, without the profile's file or Steam's achievements. Each game keeps the rule it was begun
+with (`UnlockTiming`): games begun before 0.3.0 counted unlocks from the group's next game on and are continued that way,
+or their saved placements would bring other tiles.
+
+## Game settings
+
+How a game is played is a `GameSettings` value (`Core/Settings`): an ordered list of *id → value* entries described by
+`SettingsCatalog` (1 = mode, 101–116 = the custom mode's rule levels, 200 and up for the mod's own features). Only the
+entries that apply to the chosen mode are allowed, each within its range; anything else is rejected when read. The host
+shows its choice in the lobby (`LobbySettingsMessage`, display only) and sends it with the start (`StartGameMessage`);
+an open game keeps the settings it was begun with. In the game, `GameModeSetup` starts the chosen mode and, while a
+network game is set up, replaces the game's random seed with the shared one and, for Custom, the rule string with the
+host's (encoded as the game's own rules screen does). The mode and rule levels the game actually set up are verified and
+part of the content fingerprint. A new setting is one catalog entry, its effect in the plugin and its text.
 
 ## Isolated profile
 
@@ -95,7 +111,7 @@ Steamworks.NET. A shared game never writes to the normal saves. Outside multipla
 ## Interface
 
 The multiplayer screen (`MultiplayerMenu`) is built from cloned elements of the game's own menus: the save-game page,
-its cards, strips, buttons and fonts, filled through `MenuContent`. The turn row and the name tags on the board use the
+its cards, strips, buttons and fonts, the mode tabs and the custom mode's rule sliders, filled through `MenuContent`. The turn row and the name tags on the board use the
 game's fonts and sprites on an overlay canvas. Should a game update remove the parts the screen is built from, a plain
 fallback panel takes its place instead of a broken menu.
 

@@ -77,25 +77,9 @@ internal static class ProgressBridge
         {
             foreach (var reward in library.allRewards ?? new List<SessionQuestReward>())
             {
-                if (reward == null || reward.id == null || !full.Rewards.TryGetValue(reward.id, out var state))
+                if (reward != null && reward.id != null && full.Rewards.TryGetValue(reward.id, out var state))
                 {
-                    continue;
-                }
-
-                // Directly, not through UpdateRewardState: that would tell the achievements.
-                reward.state = (RewardState)state;
-                var saved = library.rewardData?.rewards;
-                if (saved != null)
-                {
-                    var entry = saved.FirstOrDefault(x => x.id == reward.id);
-                    if (entry == null)
-                    {
-                        saved.Add(new RewardData(reward.id, reward.state));
-                    }
-                    else
-                    {
-                        entry.SetState(reward.state);
-                    }
+                    SetRewardState(library, reward, (RewardState)state);
                 }
             }
         }
@@ -108,6 +92,23 @@ internal static class ProgressBridge
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A reward unlocked during a group game takes effect at once, as in a game of one's own:
+    /// raised to <paramref name="state"/> (never lowered: progress only grows). Returns false for a
+    /// reward the game does not know or one that already had this state.
+    /// </summary>
+    public static bool Unlock(RewardLibrary library, string id, RewardState state)
+    {
+        var reward = (library.allRewards ?? new List<SessionQuestReward>()).FirstOrDefault(r => r != null && r.id == id);
+        if (reward == null || state <= reward.state)
+        {
+            return false;
+        }
+
+        SetRewardState(library, reward, state);
+        return true;
     }
 
     /// <summary>
@@ -128,6 +129,29 @@ internal static class ProgressBridge
             if (card != null)
             {
                 card.UpdateFulfillment(null!);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sets a reward's state where the game keeps it: on the reward (read live, e.g. by
+    /// <c>QuestTileOption</c>) and in the library's saved states. Directly, not through
+    /// <c>UpdateRewardState</c>: that would write the profile's file and tell the achievements.
+    /// </summary>
+    private static void SetRewardState(RewardLibrary library, SessionQuestReward reward, RewardState state)
+    {
+        reward.state = state;
+        var saved = library.rewardData?.rewards;
+        if (saved != null)
+        {
+            var entry = saved.FirstOrDefault(x => x.id == reward.id);
+            if (entry == null)
+            {
+                saved.Add(new RewardData(reward.id, state));
+            }
+            else
+            {
+                entry.SetState(state);
             }
         }
     }

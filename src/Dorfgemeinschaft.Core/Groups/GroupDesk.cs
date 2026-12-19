@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Groups;
 
@@ -116,22 +118,33 @@ public sealed class GroupDesk
     /// Host: the game begins with the selected group (a new one if none) and these players. Says
     /// with which seed and progress everyone sets up the game and which placements are placed again.
     /// </summary>
-    public GroupGameStart BeginAsHost(int newSeed, IReadOnlyList<GroupMember> players, long now)
+    /// <param name="newGames">
+    /// The rule for unlocks of a new game (test runs only ask for the old one); a continued game
+    /// keeps the rule it was begun with.
+    /// </param>
+    /// <param name="newSettings">How a new game is played (null: Classic); a continued game keeps its own.</param>
+    public GroupGameStart BeginAsHost(int newSeed, IReadOnlyList<GroupMember> players, long now, UnlockTiming newGames = UnlockTiming.AtOnce, GameSettings? newSettings = null)
     {
+        if (!UnlockTimings.IsDefined(newGames))
+        {
+            throw new ArgumentOutOfRangeException(nameof(newGames));
+        }
+
         var group = (Selected ?? Group.New(Guid.NewGuid(), now, GroupProgress.Empty)).WithMembers(players ?? throw new ArgumentNullException(nameof(players)));
         GroupGameStart begun;
         if (Plan == GroupPlan.Continue)
         {
             var open = group.Open!;
-            group = group.StartGame(open.Id, open.Seed, open.StartProgress, now);
-            begun = new GroupGameStart(new GroupStart(group.Summary(), open.Id, open.StartProgress, open.Moves.Count), open.Seed, open.Moves, open.Placers);
+            group = group.StartGame(open.Id, open.Seed, open.StartProgress, now, open.Unlocks);
+            begun = new GroupGameStart(new GroupStart(group.Summary(), open.Id, open.StartProgress, open.Moves.Count, open.Unlocks), open.Seed, open.Moves, open.Placers, open.Settings);
         }
         else
         {
             var gameId = Guid.NewGuid();
             var startProgress = group.Progress;
-            group = group.StartGame(gameId, newSeed, startProgress, now);
-            begun = new GroupGameStart(new GroupStart(group.Summary(), gameId, startProgress, 0), newSeed, Array.Empty<PlacementRecord>());
+            var settings = newSettings ?? GameSettings.Classic;
+            group = group.StartGame(gameId, newSeed, startProgress, now, newGames, settings);
+            begun = new GroupGameStart(new GroupStart(group.Summary(), gameId, startProgress, 0, newGames), newSeed, Array.Empty<PlacementRecord>(), null, settings);
         }
 
         Put(group);
@@ -149,7 +162,8 @@ public sealed class GroupDesk
     }
 
     /// <summary>Guest: the host started a game (or this player rebuilds it); the own copy follows the host's.</summary>
-    public void BeginAsGuest(GroupStart start, int seed, long now)
+    /// <param name="settings">How the game is played, from the host's start (null: Classic).</param>
+    public void BeginAsGuest(GroupStart start, int seed, long now, GameSettings? settings = null)
     {
         if (start == null)
         {
@@ -165,7 +179,10 @@ public sealed class GroupDesk
             group = group.DiscardOpenGame();
         }
 
-        Put(group.StartGame(start.GameId, seed, start.StartProgress, now));
+        // The host's rule counts, for the own copy too: its placements are played under it. So does the host's moment of
+        // the game's beginning (in its summary), so that every copy of the history records the game alike.
+        var started = start.Group.Open is { } hosts && hosts.Id == start.GameId ? hosts.Started : (long?)null;
+        Put(group.StartGame(start.GameId, seed, start.StartProgress, now, start.Unlocks, settings, started));
         currentId = group.Id;
     }
 
@@ -191,12 +208,13 @@ public sealed class GroupDesk
         }
     }
 
-    /// <summary>The landscape is complete: the game is closed, what it unlocked stays.</summary>
-    public void Finished(int score, GroupProgress reached, long now)
+    /// <summary>The landscape is complete: the game is closed and goes into the history, what it unlocked stays.</summary>
+    /// <param name="players">Tiles and points per player as the host counted them (null: from the saved placements).</param>
+    public void Finished(int score, GroupProgress reached, long now, IReadOnlyList<PlayerTally>? players = null)
     {
         if (Current is { Open: not null } group)
         {
-            Put(group.FinishGame(score, reached, now));
+            Put(group.FinishGame(score, reached, now, players));
         }
     }
 
@@ -233,10 +251,11 @@ public sealed class GroupDesk
 /// <summary>How the host starts a group game: what everyone is told, the seed, and the placements to place again.</summary>
 public sealed class GroupGameStart
 {
-    public GroupGameStart(GroupStart start, int seed, IReadOnlyList<PlacementRecord> restore, IReadOnlyList<string>? restorePlacers = null)
+    public GroupGameStart(GroupStart start, int seed, IReadOnlyList<PlacementRecord> restore, IReadOnlyList<string>? restorePlacers = null, GameSettings? settings = null)
     {
         Start = start ?? throw new ArgumentNullException(nameof(start));
         Seed = seed;
+        Settings = settings ?? GameSettings.Classic;
         Restore = restore ?? throw new ArgumentNullException(nameof(restore));
         RestorePlacers = restorePlacers ?? Array.Empty<string>();
     }
@@ -244,6 +263,9 @@ public sealed class GroupGameStart
     public GroupStart Start { get; }
 
     public int Seed { get; }
+
+    /// <summary>How the game is played: the new game's settings, or those a continued game was begun with.</summary>
+    public GameSettings Settings { get; }
 
     public IReadOnlyList<PlacementRecord> Restore { get; }
 

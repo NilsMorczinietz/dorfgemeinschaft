@@ -304,6 +304,8 @@ public sealed class Plugin : BaseUnityPlugin
             // Each local instance is another player with groups of its own.
             GroupDirectory = Path.Combine(DataDirectory, "test-groups", options.Name),
             Group = options.Group,
+            Unlocks = options.Unlocks,
+            Settings = options.Settings,
         };
 
         BootIntoClassicGame();
@@ -366,7 +368,11 @@ public sealed class Plugin : BaseUnityPlugin
             harmony.CreateClassProcessor(typeof(RotationCountPatch)).Patch();
             harmony.CreateClassProcessor(typeof(DealtRotationPatch)).Patch();
         })
-        && TryPatch("seed", harmony => harmony.CreateClassProcessor(typeof(GeneratorSeedPatch)).Patch())
+        && TryPatch("seed", harmony =>
+        {
+            harmony.CreateClassProcessor(typeof(GeneratorSeedPatch)).Patch();
+            harmony.CreateClassProcessor(typeof(GameModeSetup)).Patch();
+        })
         && TryPatch("net", harmony =>
         {
             harmony.CreateClassProcessor(typeof(NetPatches)).Patch();

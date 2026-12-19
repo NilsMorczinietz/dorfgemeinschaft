@@ -9,6 +9,7 @@ using Dorfgemeinschaft.Plugin.Groups;
 using Dorfgemeinschaft.Plugin.Patches;
 using Dorfgemeinschaft.Plugin.Sandbox;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 using UnityEngine;
 
 namespace Dorfgemeinschaft.Plugin.Net;
@@ -26,6 +27,9 @@ internal sealed partial class NetGame
     /// <summary>How often the host checks whether somebody new sits at the table.</summary>
     private const float MemberCheckSeconds = 1f;
 
+    /// <summary>The lobby's settings go to the guests at most this often.</summary>
+    private const float SettingsShowSeconds = 0.2f;
+
     /// <summary>Name of the group test runs found (<see cref="GroupChoice.Founded"/>): a space, umlauts and a tag sign.</summary>
     private const string FoundedTitle = "Wiesen & Wälder <b>";
 
@@ -33,6 +37,7 @@ internal sealed partial class NetGame
     private GroupStore store = null!;
     private float groupsSavedAt = -100f;
     private float membersCheckedAt = -100f;
+    private float settingsShownAt = -100f;
     private int placementsRecorded = -1;
     private int membersSeen = -1;
     private bool startRequested;
@@ -40,7 +45,16 @@ internal sealed partial class NetGame
     private bool groupGameStarted;
     private string offered = string.Empty;
     private GroupPlan? startedPlan;
+
+    /// <summary>The rule for the unlocks of the group game being played; null before it begins.</summary>
+    private UnlockTiming? startedUnlocks;
     private string lobbyProgressShown = string.Empty;
+
+    /// <summary>Host: the settings chosen in the lobby for a new game; null while the host has not chosen (the group's last ones apply).</summary>
+    private GameSettings? chosenSettings;
+
+    /// <summary>Host: the last Custom rules chosen, kept while another mode is tried.</summary>
+    private GameSettings? rememberedRules;
 
     /// <summary>The group shown in the lobby: the host's choice, or what the host offered (null: a new group).</summary>
     public Group? LobbyGroup => host != null ? desk.Selected : client?.Offer?.Group;
@@ -53,6 +67,86 @@ internal sealed partial class NetGame
 
     /// <summary>Host: the start was asked for and waits until every guest's copy is in.</summary>
     public bool WaitingForGroups => host != null && host.State == HostState.Lobby && startRequested;
+
+    /// <summary>
+    /// How the next game is played, as everyone sees it in the lobby: the open game's settings when
+    /// it is continued, else the host's choice (by default how the group played last). A guest
+    /// shows what the host sent; Classic until then.
+    /// </summary>
+    public GameSettings LobbySettings
+    {
+        get
+        {
+            if (host == null)
+            {
+                return client?.LobbySettings
+                    ?? (client?.Offer is { Plan: GroupPlan.Continue, Group.Open: { } shown } ? shown.Settings : GameSettings.Classic);
+            }
+
+            if (desk.Plan == GroupPlan.Continue && desk.Selected?.Open is { } open)
+            {
+                return open.Settings;
+            }
+
+            return chosenSettings ?? UsualSettings(desk.Selected);
+        }
+    }
+
+    /// <summary>Host in the lobby before the start: the settings may be changed (not for a game that is continued).</summary>
+    public bool CanChooseSettings => host != null && host.State == HostState.Lobby && !startRequested && desk.Plan != GroupPlan.Continue;
+
+    /// <summary>The Custom rules the host would get back when switching to Custom again.</summary>
+    public GameSettings? RememberedRules => rememberedRules;
+
+    /// <summary>Host in the lobby: how the next game is played.</summary>
+    public void ChooseSettings(GameSettings settings)
+    {
+        if (settings == null || !CanChooseSettings)
+        {
+            return;
+        }
+
+        chosenSettings = settings;
+        if (settings.Mode == SharedMode.Custom)
+        {
+            rememberedRules = settings;
+        }
+    }
+
+    /// <summary>Host in the lobby: the group's open game is not continued; a new game is set up instead (dropped only when it starts).</summary>
+    public void PlanNewGame()
+    {
+        if (host != null && host.State == HostState.Lobby && !startRequested && desk.Plan == GroupPlan.Continue)
+        {
+            desk.NewGameWanted = true;
+        }
+    }
+
+    /// <summary>Host in the lobby: back to continuing the group's open game.</summary>
+    public void KeepOpenGame()
+    {
+        if (host != null && host.State == HostState.Lobby && !startRequested && desk.NewGameWanted)
+        {
+            desk.NewGameWanted = false;
+        }
+    }
+
+    /// <summary>True while the host has chosen a new game although the group has an open one.</summary>
+    public bool OpenGameSetAside => host != null && desk.NewGameWanted && desk.Selected?.Open is { Length: > 0 };
+
+    /// <summary>
+    /// How a group usually plays: test runs as told, else the group's most recent game (the open
+    /// one, else the last in its history), else Classic.
+    /// </summary>
+    private GameSettings UsualSettings(Group? group)
+    {
+        if (setup.Bot)
+        {
+            return setup.Settings;
+        }
+
+        return group?.Open?.Settings ?? (group != null && group.History.Count > 0 ? group.History[group.History.Count - 1].Settings : null) ?? GameSettings.Classic;
+    }
 
     /// <summary>The game's state for a new player, for "x of n unlocked".</summary>
     public static GroupProgress NewPlayerProgress => ProgressBridge.Baseline ?? GroupProgress.Empty;
@@ -100,16 +194,6 @@ internal sealed partial class NetGame
         if (host != null && host.State == HostState.Lobby && !startRequested)
         {
             desk.SelectNext(PresentKeys());
-        }
-    }
-
-    /// <summary>Host in the lobby: a new game although the group has an open one; the open one is dropped.</summary>
-    public void StartNewGameInstead()
-    {
-        if (host != null && host.State == HostState.Lobby && !startRequested)
-        {
-            desk.NewGameWanted = true;
-            StartGame();
         }
     }
 
@@ -181,6 +265,16 @@ internal sealed partial class NetGame
             Plugin.Log.LogInfo($"Groups: offering {Describe(desk.Selected, desk.Plan)}.");
         }
 
+        // Everyone sees how the next game will be played: sent when it changes, at most five times a second
+        // (a slider dragged back and forth); the start carries the final choice anyway.
+        var settings = LobbySettings;
+        if (!settings.Equals(session.LobbySettings) && Time.realtimeSinceStartup - settingsShownAt >= SettingsShowSeconds)
+        {
+            settingsShownAt = Time.realtimeSinceStartup;
+            session.ShowSettings(settings);
+            Plugin.Log.LogInfo($"Lobby: the next game is {settings.Describe()}.");
+        }
+
         if (startRequested && CanStartGame && session.GroupsSettled)
         {
             BeginHostGame(session);
@@ -226,24 +320,26 @@ internal sealed partial class NetGame
         startedPlan = desk.Plan;
 
         // Never -1: that is the game's marker for "no fixed seed".
-        var begun = desk.BeginAsHost(setup.Seed ?? new System.Random().Next(0, int.MaxValue), PresentMembers(now), now);
+        var begun = desk.BeginAsHost(setup.Seed ?? new System.Random().Next(0, int.MaxValue), PresentMembers(now), now, setup.Unlocks, LobbySettings);
         playersAtStart = session.PlayerCount;
         groupGameStarted = true;
-        Plugin.Log.LogInfo($"Groups: playing with {Describe(desk.Current, startedPlan.Value)}.");
-        session.StartGame(begun.Seed, begun.Start, begun.Restore, begun.RestorePlacers);
+        startedUnlocks = begun.Start.Unlocks;
+        Plugin.Log.LogInfo($"Groups: playing with {Describe(desk.Current, startedPlan.Value)}; unlocks {UnlockRule(begun.Start.Unlocks)}.");
+        session.StartGame(begun.Seed, begun.Settings, begun.Start, begun.Restore, begun.RestorePlacers);
         SaveGroups(force: true);
     }
 
     /// <summary>The adapter sets up a game: a guest's copy follows the host's start.</summary>
-    private void OnGameStarting(int seed, GroupStart? start)
+    private void OnGameStarting(int seed, GameSettings settings, GroupStart? start)
     {
         if (client == null || start == null)
         {
             return;
         }
 
-        desk.BeginAsGuest(start, seed, Now());
+        desk.BeginAsGuest(start, seed, Now(), settings);
         groupGameStarted = true;
+        startedUnlocks = start.Unlocks;
         startedPlan ??= client.Offer?.Plan ?? (start.MovesToRestore > 0 ? GroupPlan.Continue : GroupPlan.NewGame);
         placementsRecorded = -1;
         membersSeen = -1;
@@ -308,7 +404,11 @@ internal sealed partial class NetGame
         SandboxState.FreezeProgress();
         if (adapter.IsGameOver)
         {
-            desk.Finished(adapter.Score, reached, Now());
+            // Every placement first, then the end: the history counts them all, the players as the host counted them.
+            // The host's moment of the end for everyone, so that each copy of the history records the game alike.
+            var ended = host is { Ended: > 0 } ? host.Ended : client is { FinalEnded: > 0 } ? client.FinalEnded : Now();
+            desk.Progressed(placements, Placers, reached, Now());
+            desk.Finished(adapter.Score, reached, ended, host?.Tally ?? (client?.FinalTally is { Count: > 0 } tally ? tally : null));
         }
         else
         {
@@ -347,6 +447,8 @@ internal sealed partial class NetGame
         }
     }
 
+    private static string UnlockRule(UnlockTiming unlocks) => unlocks == UnlockTiming.NextGame ? "next-game" : "at-once";
+
     /// <summary>The result lines about the group, for the test scripts.</summary>
     private IEnumerable<string> GroupResultLines()
     {
@@ -357,11 +459,24 @@ internal sealed partial class NetGame
         yield return "group-title: " + (group == null || group.Title.Length == 0 ? "-" : group.Title);
         yield return "restored: " + (host?.RestoredMoves ?? client?.Start?.MovesToRestore ?? 0).ToString(CultureInfo.InvariantCulture);
         yield return "restore-skipped: " + RestoreSkipped.ToString(CultureInfo.InvariantCulture);
+        yield return "unlock-timing: " + (startedUnlocks is { } unlocks ? UnlockRule(unlocks) : "-");
         yield return "group-open-game: " + (group?.Open == null ? "none" : group.Open.Length.ToString(CultureInfo.InvariantCulture) + " placements");
         yield return "group-games-finished: " + (group?.GamesFinished ?? 0).ToString(CultureInfo.InvariantCulture);
         yield return "group-progress: " + (group == null ? "-" : group.Progress.CompletedFrom(everything).Hash().ToString("x8", CultureInfo.InvariantCulture));
         yield return "group-unlocked: " + (group == null ? "-" : group.Progress.CompletedFrom(everything).UnlockedRewards.ToString(CultureInfo.InvariantCulture)
             + " of " + everything.Rewards.Count.ToString(CultureInfo.InvariantCulture));
+        yield return "game-settings: " + (host?.Settings ?? client?.Settings ?? GameSettings.Classic).Describe();
+        yield return "group-history: " + (group?.History.Count ?? 0).ToString(CultureInfo.InvariantCulture) + " games, "
+            + (group == null ? "-" : GameHistory.Hash(group.History).ToString("x8", CultureInfo.InvariantCulture));
+        var last = group != null && group.History.Count > 0 ? group.History[group.History.Count - 1] : null;
+        yield return "group-history-last: " + (last == null ? "-" : string.Join(
+            " ",
+            last.Ending.ToString().ToLowerInvariant(),
+            last.Settings.Describe().Replace(' ', ':'),
+            last.Score.ToString(CultureInfo.InvariantCulture) + " points",
+            last.Tiles.ToString(CultureInfo.InvariantCulture) + " tiles",
+            last.Unlocked.ToString(CultureInfo.InvariantCulture) + " unlocked",
+            last.Players.Count.ToString(CultureInfo.InvariantCulture) + " players"));
     }
 
     private string OfferSignature()
@@ -369,7 +484,8 @@ internal sealed partial class NetGame
         var group = desk.Selected;
         return group == null
             ? desk.Plan.ToString()
-            : string.Join("|", desk.Plan, group.Id, group.Members.Count, group.Open?.Id, group.Open?.Length, group.Progress.Hash(), group.Closed.Count, group.GamesFinished);
+            : string.Join("|", desk.Plan, group.Id, group.Members.Count, group.Open?.Id, group.Open?.Length, group.Progress.Hash(), group.Closed.Count, group.GamesFinished,
+                GameHistory.Hash(group.History));
     }
 
     private List<string> PresentKeys() =>

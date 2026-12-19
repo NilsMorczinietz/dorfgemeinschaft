@@ -1,5 +1,6 @@
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Recording;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Session;
 
@@ -10,11 +11,11 @@ namespace Dorfgemeinschaft.Session;
 public interface IGameAdapter
 {
     /// <summary>
-    /// Begins setting up a new game with this tile generator seed and, in a group game, with the
-    /// group's progress at the game's start (unlocked rewards, challenges). Completion shows in
-    /// <see cref="TryGetGenerator"/>.
+    /// Begins setting up a new game with this tile generator seed, played as <paramref name="settings"/>
+    /// say (mode, rules) and, in a group game, with the group's progress at the game's start
+    /// (unlocked rewards, challenges). Completion shows in <see cref="TryGetGenerator"/>.
     /// </summary>
-    void StartNewGame(int seed, GroupStart? start);
+    void StartNewGame(int seed, GameSettings settings, GroupStart? start);
 
     /// <summary>
     /// True once the game requested by <see cref="StartNewGame"/> is set up. Reports what its

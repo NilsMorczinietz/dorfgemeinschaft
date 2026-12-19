@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Launch;
 using Dorfgemeinschaft.Net;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Plugin.Net;
 
@@ -52,6 +53,12 @@ internal sealed class NetGameSetup
 
     /// <summary>Host, unattended runs: which group to play with; people choose in the lobby.</summary>
     public GroupChoice Group { get; set; }
+
+    /// <summary>Host, test runs only: the rule for unlocks of a new group game (see <see cref="LaunchOptions.Unlocks"/>).</summary>
+    public UnlockTiming Unlocks { get; set; }
+
+    /// <summary>Host, test runs only: how new games are played (see <see cref="LaunchOptions.Settings"/>); in the menu the host chooses.</summary>
+    public GameSettings Settings { get; set; } = GameSettings.Classic;
 
     /// <summary>Host: plays with this group from the start (chosen on its card in the menu); null leaves it to <see cref="Group"/>.</summary>
     public Guid? GroupId { get; set; }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using Dorfgemeinschaft.Plugin.Groups;
 using Dorfgemeinschaft.Plugin.Sandbox;
 using Dorfromantik;
 using HarmonyLib;
@@ -80,14 +81,17 @@ internal static class ProgressFreezePatches
 }
 
 /// <summary>
-/// Reward changes: none while progress is frozen; during a group game they are noted for the
-/// group and take effect from its next game (<see cref="SandboxState.RewardsDeferred"/>). An unlock
-/// also tells Steam's achievements, which this keeps away as well.
+/// Reward changes: none while progress is frozen. During a group game an unlock takes effect at
+/// once, as in a game of one's own, but only in the running game: the profile's file and Steam's
+/// achievements are left alone, the group keeps it (<see cref="ProgressBridge.Capture"/>). Every
+/// player's game unlocks at the same placement, because challenges advance with the same
+/// placements everywhere. A game begun under the old rule only notes it for the group's next game
+/// (<see cref="SandboxState.RewardsDeferred"/>).
 /// </summary>
 [HarmonyPatch(typeof(RewardLibrary), nameof(RewardLibrary.UpdateRewardState))]
 internal static class RewardFreezePatch
 {
-    private static bool Prefix(string id, RewardState newState)
+    private static bool Prefix(RewardLibrary __instance, string id, RewardState newState)
     {
         if (SandboxState.ProgressFrozen)
         {
@@ -95,16 +99,26 @@ internal static class RewardFreezePatch
             return false;
         }
 
-        if (!SandboxState.RewardsDeferred)
+        if (!SandboxState.InGroupGame)
         {
             return true;
         }
 
-        if (id != null && newState >= RewardState.Hidden && newState <= RewardState.Completed)
+        if (id == null || newState < RewardState.Hidden || newState > RewardState.Completed)
+        {
+            return false;
+        }
+
+        if (SandboxState.RewardsDeferred)
         {
             var state = (int)newState;
             SandboxState.DeferredRewards[id] = SandboxState.DeferredRewards.TryGetValue(id, out var known) ? System.Math.Max(known, state) : state;
-            Plugin.Log.LogInfo($"Group game: reward '{id}' unlocked; it is part of the group's games from the next one on.");
+            Plugin.Log.LogInfo($"Group game: reward '{id}' unlocked; this game was begun under the old rule, so it is part of the group's games from the next one on.");
+        }
+        else if (ProgressBridge.Unlock(__instance, id, newState))
+        {
+            SandboxState.UnlockedInGame.Add(id);
+            Plugin.Log.LogInfo($"Group game: reward '{id}' unlocked; it takes effect in this game.");
         }
 
         return false;

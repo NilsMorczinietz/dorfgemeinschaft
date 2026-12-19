@@ -48,11 +48,21 @@ public class UiStringsTests
         Assert.Equal("Der Host nutzt Version 1.2 der Mod, du hast 1.3.", UiStrings.Format(UiLanguage.German, UiText.OtherModVersion, "1.2", "1.3"));
         Assert.Equal("1234 tiles placed, 56789 points together.", UiStrings.Format(UiLanguage.English, UiText.OutcomeGameOver, 1234, 56789));
 
-        // A German text that equals the English one is a forgotten translation.
+        // A German text that equals the English one is a forgotten translation, except where both languages write it alike.
+        var alike = new[] { UiText.ModeLine, UiText.HistoryPlayer, UiText.RulesStandard };
         var untranslated = Enum.GetValues<UiText>()
-            .Where(t => UiStrings.Get(UiLanguage.German, t) == UiStrings.Get(UiLanguage.English, t))
+            .Where(t => !alike.Contains(t) && UiStrings.Get(UiLanguage.German, t) == UiStrings.Get(UiLanguage.English, t))
             .ToList();
         Assert.Empty(untranslated);
+    }
+
+    [Fact]
+    public void DatesAndTimesAreWrittenTheSameOnEveryComputer()
+    {
+        var moment = new DateTime(2026, 12, 9, 21, 4, 0);
+        Assert.Equal("09.12.2026", UiStrings.Date(UiLanguage.German, moment));
+        Assert.Equal("9 Dec 2026", UiStrings.Date(UiLanguage.English, moment));
+        Assert.Equal("21:04", UiStrings.Time(moment));
     }
 
     private static int[] Placeholders(string text) =>

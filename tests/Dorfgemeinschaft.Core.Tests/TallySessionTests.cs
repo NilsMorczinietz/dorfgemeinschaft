@@ -1,5 +1,6 @@
 using System.Linq;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 using Xunit;
 
 namespace Dorfgemeinschaft.Core.Tests;
@@ -35,7 +36,7 @@ public partial class SessionTests
     {
         var first = GroupTable("Anna");
         var group = GroupTests.Sample(moves: 0);
-        first.Host.StartGame(500, StartOf(group), null);
+        first.Host.StartGame(500, GameSettings.Classic, StartOf(group), null);
         first.Pump(rounds: 30);
         for (var turn = 0; turn < 4; turn++)
         {
@@ -47,7 +48,7 @@ public partial class SessionTests
 
         // The next evening Ben hosts, with Dora; who placed the saved part comes from the group.
         var second = GroupTable("Dora");
-        second.Host.StartGame(500, StartOf(group, saved.Count), saved, new[] { "Nils", "Anna", "Nils", "Anna" });
+        second.Host.StartGame(500, GameSettings.Classic, StartOf(group, saved.Count), saved, new[] { "Nils", "Anna", "Nils", "Anna" });
         second.Pump(rounds: 80);
         Assert.Equal(4, second.Host.RestoredMoves);
         second.PlayTurn();

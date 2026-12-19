@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Dorfgemeinschaft.Groups;
 
 namespace Dorfgemeinschaft.Plugin.Sandbox;
 
@@ -29,14 +30,25 @@ internal static class SandboxState
     public static bool ProgressFrozen { get; private set; }
 
     /// <summary>
-    /// During a group game: challenges advance as in a game of one's own, but rewards they unlock
-    /// count only from the next game on (<see cref="DeferredRewards"/>). A reward unlocked during
-    /// the game would change at once which tiles can come up, and the players' games would part.
+    /// A group game is running: its challenges advance as in a game of one's own, on every player's
+    /// computer with the same placements, and what they unlock counts for the group (see
+    /// <see cref="RewardsDeferred"/>). Nothing of it reaches the profile's files or Steam.
+    /// </summary>
+    public static bool InGroupGame { get; private set; }
+
+    /// <summary>
+    /// A group game begun before 0.3.0 (<see cref="UnlockTiming.NextGame"/>): what it unlocks is only
+    /// noted (<see cref="DeferredRewards"/>) and counts from the group's next game on, as when its
+    /// first placements were made; placed again under another rule, they would bring other tiles.
+    /// Otherwise an unlock takes effect at once, as in a game of one's own.
     /// </summary>
     public static bool RewardsDeferred { get; private set; }
 
-    /// <summary>Rewards unlocked during the current group game, with their new state; they go into the group's progress.</summary>
+    /// <summary>Rewards unlocked during the current group game under the old rule, with their new state; they go into the group's progress.</summary>
     public static Dictionary<string, int> DeferredRewards { get; } = new Dictionary<string, int>(System.StringComparer.Ordinal);
+
+    /// <summary>Rewards unlocked during the current group game that took effect at once, in order; for the result of test runs.</summary>
+    public static List<string> UnlockedInGame { get; } = new List<string>();
 
     /// <summary>Challenge checks and reward changes skipped while progress is frozen; for checks.</summary>
     public static int SkippedProgressChanges { get; private set; }
@@ -50,18 +62,23 @@ internal static class SandboxState
 
     public static void CountSkippedProgressChange() => SkippedProgressChanges++;
 
+    /// <summary>No group game (any more): nothing changes progress. What a game unlocked must have been read before.</summary>
     public static void FreezeProgress()
     {
         ProgressFrozen = true;
+        InGroupGame = false;
         RewardsDeferred = false;
+        UnlockedInGame.Clear();
     }
 
-    /// <summary>A group game begins: its challenges count, its unlocks wait for the next game.</summary>
-    public static void BeginGroupGame()
+    /// <summary>A group game begins (or is built again): its challenges count, its unlocks follow <paramref name="unlocks"/>.</summary>
+    public static void BeginGroupGame(UnlockTiming unlocks)
     {
         ProgressFrozen = false;
-        RewardsDeferred = true;
+        InGroupGame = true;
+        RewardsDeferred = unlocks == UnlockTiming.NextGame;
         DeferredRewards.Clear();
+        UnlockedInGame.Clear();
     }
 
     public static void Activate(string profilePath)

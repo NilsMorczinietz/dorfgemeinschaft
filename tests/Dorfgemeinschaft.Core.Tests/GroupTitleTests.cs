@@ -74,7 +74,7 @@ public class GroupTitleTests
 
         Assert.True(GroupCodec.TryDecodeFile(OldFile(1, oldBody), out var read));
         Assert.Equal(string.Empty, read!.Title);
-        Assert.Equal(GroupCodec.EncodeFile(group), GroupCodec.EncodeFile(read));
+        Assert.Equal(GroupCodec.EncodeFile(UnlockTimingTests.WithRule(group, UnlockTiming.NextGame)), GroupCodec.EncodeFile(read));
     }
 
     /// <summary>The body of a group file of the current version.</summary>
@@ -94,21 +94,27 @@ public class GroupTitleTests
 
     /// <summary>
     /// The body of the group's file as files before version 3 had it: the open game's placements
-    /// without who placed them (nobody is known in <paramref name="group"/>).
+    /// without who placed them (nobody is known in <paramref name="group"/>), without the rule
+    /// for its unlocks (version 4) and without settings and history (version 5).
     /// </summary>
     internal static byte[] WithoutUnknownPlacers(Group group)
     {
         var open = group.Open!;
         Assert.All(open.Placers, p => Assert.Equal(string.Empty, p));
-        var body = BodyOf(GroupCodec.EncodeFile(group));
+        var body = GameSettingsTests.AsVersion4(group);
 
         // The same group with a known player differs first where the section begins: no names, then one "unknown" per placement.
         var named = group.RecordMoves(open.Moves, open.Moves.Select(_ => "X").ToArray(), group.Progress, open.Updated);
-        var other = BodyOf(GroupCodec.EncodeFile(named));
+        var other = GameSettingsTests.AsVersion4(named);
         var at = Enumerable.Range(0, body.Length).First(i => body[i] != other[i]);
         var section = new byte[] { 0 }.Concat(Enumerable.Repeat((byte)0xFF, open.Length)).ToArray();
         Assert.Equal(section, body.Skip(at).Take(section.Length));
-        return body.Take(at).Concat(body.Skip(at + section.Length)).ToArray();
+        body = body.Take(at).Concat(body.Skip(at + section.Length)).ToArray();
+
+        // Files before version 4 had no rule for the open game's unlocks either; it comes before the placements.
+        var rule = UnlockTimingTests.UnlockRuleAt(group);
+        Assert.True(rule < at);
+        return body.Take(rule).Concat(body.Skip(rule + 1)).ToArray();
     }
 
     /// <summary>A group file of an older version around this body, with its own checksum.</summary>

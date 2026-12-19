@@ -127,19 +127,29 @@ internal sealed class SteamTransport : INetTransport
         sessionFailed.Dispose();
         lobbyChanged.Dispose();
 
-        if (isHost)
+        // Once the game has shut Steam down (when the window closes), a call into it would crash the game; Steam has
+        // closed the sessions and the lobby itself then.
+        if (!SteamManager.Initialized)
         {
-            foreach (var steamId in new List<ulong>(peers.Ids))
-            {
-                SteamNative.CloseSessionWithUser(messages, Identity(steamId));
-            }
+            Plugin.Log.LogInfo("Steam: already shut down; the lobby closed with it.");
         }
         else
         {
-            SteamNative.CloseSessionWithUser(messages, Identity(hostId));
+            if (isHost)
+            {
+                foreach (var steamId in new List<ulong>(peers.Ids))
+                {
+                    SteamNative.CloseSessionWithUser(messages, Identity(steamId));
+                }
+            }
+            else
+            {
+                SteamNative.CloseSessionWithUser(messages, Identity(hostId));
+            }
+
+            SteamNative.LeaveLobby(matchmaking, lobbyId);
         }
 
-        SteamNative.LeaveLobby(matchmaking, lobbyId);
         Marshal.FreeHGlobal(identity);
         identity = IntPtr.Zero;
     }

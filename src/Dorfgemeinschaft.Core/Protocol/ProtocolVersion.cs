@@ -6,7 +6,7 @@ namespace Dorfgemeinschaft.Protocol;
 /// </summary>
 public static class ProtocolVersion
 {
-    public const int Current = 9;
+    public const int Current = 11;
 
     public static bool IsCompatible(int remote) => remote == Current;
 }

@@ -4,6 +4,7 @@ using System.Linq;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Core.Tests.Support;
 
@@ -21,7 +22,7 @@ internal static class MessageSamples
         new HelloMessage(1, "0.1.0", "1.2.3.3", "Jörg 🌲"),
         new WelcomeMessage(3),
         new RejectMessage(RejectReason.GameKeepsDiverging, "1.2.3.3"),
-        new StartGameMessage(int.MinValue, 4, catchUp: true),
+        new StartGameMessage(int.MinValue, 4, GameSettings.ForMode(SharedMode.Custom).WithRule(CustomRule.Water, 9), catchUp: true),
         new ReadyMessage(123, -456, 789),
         new BeginMessage(0, MessageCodec.MaxRecordedEvents),
         new PlaceRequestMessage(-100_000, 100_000, 5, int.MaxValue),
@@ -30,7 +31,7 @@ internal static class MessageSamples
         new DesyncMessage(41),
         new GameOverMessage(9999, Enumerable.Range(0, GameTally.MaxEntries)
             .Select(i => new PlayerTally((char)('a' + i) + new string('€', 20), MessageCodec.MaxRecordedEvents - i, int.MaxValue - i))
-            .ToArray()),
+            .ToArray(), long.MaxValue),
         new SeatChangedMessage(1, SeatStatus.CatchingUp, 2, "Jörg 🌲"),
         new PlayerInfoMessage(3, "Jörg 🌲", 4),
         new PreviewMessage(2, true, -100_000, 100_000, 5),
@@ -38,6 +39,7 @@ internal static class MessageSamples
         new BeaconMessage(1, -7, 12),
         new DocumentPartMessage(DocumentKind.GroupMembers, MessageCodec.MaxParts - 1, MessageCodec.MaxParts, new byte[MessageCodec.MaxPartBytes]),
         new GroupReplyMessage(int.MaxValue, copyFollows: true),
+        new LobbySettingsMessage(GameSettings.ForMode(SharedMode.Custom).WithRule(CustomRule.WorldBorder, 9).WithRule(CustomRule.Village, 1)),
         PingMessage.Instance,
     };
 
@@ -62,13 +64,26 @@ internal static class MessageSamples
         int Small() => random.Next(-3, 30);
         int Any() => random.Next(4) == 0 ? random.Next(int.MinValue, int.MaxValue) : Small();
         string Text() => random.Next(3) == 0 ? "0.1.0" : new string('a', random.Next(0, 10));
+        GameSettings RandomSettings()
+        {
+            var settings = GameSettings.ForMode((SharedMode)random.Next(4));
+            if (settings.Mode == SharedMode.Custom)
+            {
+                foreach (var rule in SettingsCatalog.Rules)
+                {
+                    settings = settings.WithRule(rule, random.Next(SettingsCatalog.MinRuleLevel, SettingsCatalog.MaxRuleLevel + 1));
+                }
+            }
 
-        return random.Next(19) switch
+            return settings;
+        }
+
+        return random.Next(20) switch
         {
             0 => new HelloMessage(random.Next(4), Text(), Text(), Text()),
             1 => new WelcomeMessage(Seat()),
             2 => new RejectMessage((RejectReason)random.Next(1, 8), Text()),
-            3 => new StartGameMessage(Any(), random.Next(1, MessageCodec.MaxPlayers + 1), random.Next(2) == 0),
+            3 => new StartGameMessage(Any(), random.Next(1, MessageCodec.MaxPlayers + 1), RandomSettings(), random.Next(2) == 0),
             4 => new ReadyMessage(Any(), Any(), Any()),
             5 => new BeginMessage(Seat(), random.Next(3) == 0 ? random.Next(0, 50) : 0),
             6 => new PlaceRequestMessage(Small(), Small(), random.Next(6), Any()),
@@ -79,7 +94,7 @@ internal static class MessageSamples
             9 => new DesyncMessage(random.Next(0, 40)),
             10 => new GameOverMessage(Any(), Enumerable.Range(0, random.Next(GameTally.MaxEntries + 1))
                 .Select(i => new PlayerTally("p" + i.ToString(System.Globalization.CultureInfo.InvariantCulture), random.Next(100), random.Next(5000)))
-                .ToArray()),
+                .ToArray(), random.Next(2) == 0 ? 0 : 1_700_000_000_000L + random.Next()),
             11 => new SeatChangedMessage(Seat(), (SeatStatus)random.Next(3), Seat(), Text()),
             12 => PlayerInfo(random, Text()),
             13 => new PreviewMessage(Seat(), random.Next(2) == 0, Small(), Small(), random.Next(6)),
@@ -87,6 +102,7 @@ internal static class MessageSamples
             15 => new BeaconMessage(Seat(), Small(), Small()),
             16 => Part(random),
             17 => new GroupReplyMessage(random.Next(0, 5), random.Next(2) == 0),
+            18 => new LobbySettingsMessage(RandomSettings()),
             _ => PingMessage.Instance,
         };
     }

@@ -11,6 +11,7 @@
 #     rejoin      client1 is killed, started again, joins the running game and catches up
 #     host-crash  the host is killed; every client must notice and end by itself
 #     desync      client1 reports a wrong state once; it must rebuild the game and play on
+# (With NAMES, the second name takes the part of client1.)
 #
 # UI_LANGUAGE=German (or English, Auto) shows the mod's texts in that language for this run.
 # WINDOW=1920x1200 sets the size of each instance's window (default 960x540; the player's own
@@ -18,8 +19,12 @@
 #
 # Groups: each instance keeps its groups in $PLUGIN_DATA/test-groups/<name>/, emptied before the run
 # unless KEEP_GROUPS=1. NAMES="anna ben carl" plays with these instance names instead of host,
-# client1, ... (the first one hosts; scenario normal only); GROUP=auto|new|latest|founded says which group
-# the host plays with (default auto: the suggested one, continuing its open game).
+# client1, ... (the first one hosts, the second has the faults of the scenarios). GROUP=auto|new|
+# latest|founded says which group the host plays with (default auto: the suggested one, continuing
+# its open game). UNLOCKS=next-game begins a new group game under the rule of games begun before
+# 0.3.0 (unlocks count from the group's next game on; default at-once); a continued game keeps the
+# rule it was begun with. MODE=classic|quick|hard|custom|custom:<12 levels 1-9> is how the host's new
+# game is played (default: as the group played last); a continued game keeps its own.
 #
 # The instances are started directly (not through Steam), so they run without Steam, in the
 # sandbox, each on its own empty profile. They talk over TCP on 127.0.0.1 only. Each instance
@@ -31,9 +36,17 @@ port="${PORT:-47800}"; timeout="${TIMEOUT_SECONDS:-600}"; fault_at="${FAULT_AT:-
 [[ "$seed" =~ ^-?[0-9]+$ && "$moves" =~ ^[0-9]+$ && "$port" =~ ^[0-9]+$ && "$fault_at" =~ ^[1-9][0-9]*$ ]] \
   || die "seed, moves, port and FAULT_AT must be numbers"
 [[ "$players" =~ ^[2-4]$ ]] || die "players must be 2, 3 or 4"
+# Windows can block whole port ranges without any program listening (seen after a network change with WSL's mirrored
+# networking); the host would then wait for nobody. Checked once, before any instance starts.
+(cd /mnt/c && powershell.exe -NoProfile -Command "try { \$l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $port); \$l.Start(); \$l.Stop(); exit 0 } catch { exit 1 }") >/dev/null 2>&1 \
+  || die "port $port on 127.0.0.1 cannot be opened (blocked by Windows?); choose another one with PORT=..."
 [[ "$scenario" =~ ^(normal|leave|rejoin|host-crash|desync)$ ]] || die "unknown scenario '$scenario'"
 group="${GROUP:-auto}"
 [[ "$group" =~ ^(auto|new|latest|founded)$ ]] || die "GROUP must be auto, new, latest or founded"
+unlocks="${UNLOCKS:-at-once}"
+[[ "$unlocks" =~ ^(at-once|next-game)$ ]] || die "UNLOCKS must be at-once or next-game"
+mode="${MODE:-}"
+[[ -z "$mode" || "$mode" =~ ^(classic|quick|hard|custom|custom:[1-9]{12})$ ]] || die "MODE must be classic, quick, hard, custom or custom:<12 levels 1-9>"
 if [ "$moves" -gt 0 ] && [ "$moves" -le "$fault_at" ] && [ "$scenario" != normal ]; then
   die "moves ($moves) must be larger than FAULT_AT ($fault_at)"
 fi
@@ -55,13 +68,14 @@ window="'-screen-fullscreen','0','-screen-width','${BASH_REMATCH[1]}','-screen-h
 if [ -n "${NAMES:-}" ]; then
   read -r -a names <<<"$NAMES"
   [ "${#names[@]}" -eq "$players" ] || die "NAMES must name $players instances"
-  [ "$scenario" = normal ] || die "NAMES works with scenario normal only"
   for name in "${names[@]}"; do [[ "$name" =~ ^[a-z0-9-]{1,16}$ ]] || die "instance name '$name' must be 1 to 16 of a-z, 0-9, '-'"; done
 else
   names=(host)
   for i in $(seq 1 $((players - 1))); do names+=("client$i"); done
 fi
 host_name="${names[0]}"
+# The instance the scenarios' faults happen to (client1 unless NAMES says otherwise).
+faulty="${names[1]}"
 if [ "${KEEP_GROUPS:-0}" != 1 ]; then
   for name in "${names[@]}"; do rm -rf "${PLUGIN_DATA:?}/test-groups/$name"; done
 fi
@@ -135,11 +149,12 @@ echo "Starting ${names[*]} (seed $seed, $moves placements, port $port, scenario 
 host_marker="$(mktemp)"
 for name in "${names[@]}"; do
   if [ "$name" = "$host_name" ]; then
-    options="'-dorf-net','host','-dorf-players','$players','-dorf-seed','$seed','-dorf-moves','$moves','-dorf-group','$group'"
+    options="'-dorf-net','host','-dorf-players','$players','-dorf-seed','$seed','-dorf-moves','$moves','-dorf-group','$group','-dorf-unlocks','$unlocks'"
+    if [ -n "$mode" ]; then options+=",'-dorf-mode','$mode'"; fi
   else
     options="'-dorf-net','client'"
-    if [ "$name" = client1 ] && [ "$scenario" = leave ]; then options+=",'-dorf-fault','leave@$fault_at'"; fi
-    if [ "$name" = client1 ] && [ "$scenario" = desync ]; then options+=",'-dorf-fault','desync@$fault_at'"; fi
+    if [ "$name" = "$faulty" ] && [ "$scenario" = leave ]; then options+=",'-dorf-fault','leave@$fault_at'"; fi
+    if [ "$name" = "$faulty" ] && [ "$scenario" = desync ]; then options+=",'-dorf-fault','desync@$fault_at'"; fi
   fi
   launch "$name" "$options"
 done
@@ -149,15 +164,15 @@ expected=("${names[@]}")
 case "$scenario" in
   rejoin)
     wait_for_placements "$fault_at"
-    echo "Killing client1 after $(host_placements) placements, then starting it again ..."
-    kill_instance client1
+    echo "Killing $faulty after $(host_placements) placements, then starting it again ..."
+    kill_instance "$faulty"
     wait_for_placements $((fault_at + 2))
-    launch client1 "'-dorf-net','client'"
+    launch "$faulty" "'-dorf-net','client'"
     ;;
   host-crash)
     wait_for_placements "$fault_at"
     echo "Killing the host after $(host_placements) placements ..."
-    kill_instance host
+    kill_instance "$host_name"
     expected=("${names[@]:1}")
     ;;
 esac
@@ -186,7 +201,31 @@ prefix_of_host() { local b; b="$(recording "$1")"; [ -f "$b" ] && cmp -s "$b" <(
 same_group_as_host() {
   [ "$(field "$1" group)" = "$(field "$host_name" group)" ] && [ "$(field "$1" group-progress)" = "$(field "$host_name" group-progress)" ] \
     && [ "$(field "$1" group-title)" = "$(field "$host_name" group-title)" ] \
-    && [ "$(field "$1" group-open-game)" = "$(field "$host_name" group-open-game)" ] && [ "$(field "$1" group)" != - ]
+    && [ "$(field "$1" group-open-game)" = "$(field "$host_name" group-open-game)" ] && [ "$(field "$1" group)" != - ] \
+    && [ "$(field "$1" group-history)" = "$(field "$host_name" group-history)" ] \
+    && [ "$(field "$1" group-history-last)" = "$(field "$host_name" group-history-last)" ]
+}
+
+# Every player played the game in the host's mode with the host's rules.
+same_settings_as_host() { [ "$(field "$1" game-settings)" = "$(field "$host_name" game-settings)" ] && [ "$(field "$1" game-settings)" != - ]; }
+# The mode asked for, as the result file writes it ("quick", "custom 955413155446"; plain "custom": any levels).
+settings_as_asked() {
+  local shown; shown="$(field "$host_name" game-settings)"
+  case "$mode" in
+    custom) [[ "$shown" =~ ^custom\ [1-9]{12}$ ]] ;;
+    custom:*) [ "$shown" = "custom ${mode#custom:}" ] ;;
+    *) [ "$shown" = "$mode" ] ;;
+  esac
+}
+
+# What the game unlocked: under the same rule, at once (the same rewards in the same order) or for the
+# next game, on every computer alike; a player who caught up or rebuilt the game unlocked it again.
+same_unlocks_as_host() {
+  local key
+  [ "$(field "$1" unlock-timing)" != - ] || return 1
+  for key in unlock-timing unlocks-in-game unlocks-for-next-game; do
+    [ "$(field "$1" "$key")" = "$(field "$host_name" "$key")" ] || return 1
+  done
 }
 
 # The statistics at the end: the host's count of tiles and points per player ("anna 6 120, ben 6 90").
@@ -214,6 +253,12 @@ case "$scenario" in
     check "everyone stayed" '[ "$(field "$host_name" players)" = "$players at the start, $players at the end" ]'
     for name in "${names[@]:1}"; do check "$name has the host's board" "same_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name saved the host's group" "same_group_as_host $name"; done
+    for name in "${names[@]:1}"; do check "$name unlocked what the host unlocked" "same_unlocks_as_host $name"; done
+    if [ "$(field "$host_name" restored)" = 0 ]; then
+      check "a new game unlocks under the rule asked for ($unlocks)" '[ "$(field "$host_name" unlock-timing)" = "$unlocks" ]'
+      if [ -n "$mode" ]; then check "a new game is played as asked ($mode)" settings_as_asked; fi
+    fi
+    for name in "${names[@]:1}"; do check "$name played in the host's mode" "same_settings_as_host $name"; done
     check "the statistics add up to the game" tally_adds_up
     for name in "${names[@]:1}"; do check "$name got the host's statistics" "same_tally_as_host $name"; done
     if [ "$group" = founded ]; then
@@ -236,18 +281,20 @@ case "$scenario" in
     ;;
   leave)
     for name in "${names[@]}"; do check "$name finished or left as planned" "ok $name"; done
-    check "client1 left on purpose" '[ "$(field client1 message)" = "left the game" ]'
-    check "the host noticed" '[ "$(field host players)" = "$players at the start, $((players - 1)) at the end" ]'
-    check "client1's board is the beginning of the host's" "prefix_of_host client1"
+    check "$faulty left on purpose" '[ "$(field "$faulty" message)" = "left the game" ]'
+    check "the host noticed" '[ "$(field "$host_name" players)" = "$players at the start, $((players - 1)) at the end" ]'
+    check "$faulty's board is the beginning of the host's" "prefix_of_host $faulty"
     for name in "${names[@]:2}"; do check "$name has the host's board" "same_as_host $name"; done
     ;;
   rejoin)
     for name in "${names[@]}"; do check "$name finished the game" "ok $name"; done
-    check "client1 caught up once" '[ "$(field host catch-ups)" = 1 ]'
-    check "everyone is back at the end" '[ "$(field host players)" = "$players at the start, $players at the end" ]'
-    check "no desync reported" '[ "$(field host desync-reports)" = 0 ]'
+    check "$faulty caught up once" '[ "$(field "$host_name" catch-ups)" = 1 ]'
+    for name in "${names[@]:1}"; do check "$name played in the host's mode" "same_settings_as_host $name"; done
+    check "everyone is back at the end" '[ "$(field "$host_name" players)" = "$players at the start, $players at the end" ]'
+    check "no desync reported" '[ "$(field "$host_name" desync-reports)" = 0 ]'
     for name in "${names[@]:1}"; do check "$name has the host's board" "same_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name saved the host's group" "same_group_as_host $name"; done
+    for name in "${names[@]:1}"; do check "$name unlocked what the host unlocked" "same_unlocks_as_host $name"; done
     ;;
   host-crash)
     for name in "${names[@]:1}"; do
@@ -256,12 +303,14 @@ case "$scenario" in
     ;;
   desync)
     for name in "${names[@]}"; do check "$name finished the game" "ok $name"; done
-    check "the fault happened" '[ "$(field client1 fault)" = "desync@$fault_at" ]'
-    check "the host saw one desync and one catch-up" '[ "$(field host desync-reports)" = 1 ] && [ "$(field host catch-ups)" = 1 ]'
-    check "client1 rebuilt its game once" '[ "$(field client1 catch-ups)" = 1 ]'
-    check "everyone stayed" '[ "$(field host players)" = "$players at the start, $players at the end" ]'
+    check "the fault happened" '[ "$(field "$faulty" fault)" = "desync@$fault_at" ]'
+    check "the host saw one desync and one catch-up" '[ "$(field "$host_name" desync-reports)" = 1 ] && [ "$(field "$host_name" catch-ups)" = 1 ]'
+    check "$faulty rebuilt its game once" '[ "$(field "$faulty" catch-ups)" = 1 ]'
+    for name in "${names[@]:1}"; do check "$name played in the host's mode" "same_settings_as_host $name"; done
+    check "everyone stayed" '[ "$(field "$host_name" players)" = "$players at the start, $players at the end" ]'
     for name in "${names[@]:1}"; do check "$name has the host's board" "same_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name saved the host's group" "same_group_as_host $name"; done
+    for name in "${names[@]:1}"; do check "$name unlocked what the host unlocked" "same_unlocks_as_host $name"; done
     ;;
 esac
 

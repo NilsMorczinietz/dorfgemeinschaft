@@ -5,6 +5,7 @@ using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 using Xunit;
 
 namespace Dorfgemeinschaft.Core.Tests;
@@ -27,7 +28,7 @@ public partial class SessionTests
     }
 
     private static GroupStart StartOf(Group group, int restore = 0) =>
-        new(group.Summary(), GameId, group.Open?.StartProgress ?? group.Progress, restore);
+        new(group.Summary(), GameId, group.Open?.StartProgress ?? group.Progress, restore, group.Open?.Unlocks ?? UnlockTiming.AtOnce);
 
     [Fact]
     public void GuestsSeeTheOfferAndAMemberSendsACopyThatAddsSomethingOnlyOnce()
@@ -82,7 +83,7 @@ public partial class SessionTests
         table.Host.OfferGroup(GroupPlan.NewGame, group);
         table.Pump();
 
-        table.Host.StartGame(500, StartOf(group), null);
+        table.Host.StartGame(500, GameSettings.Classic, StartOf(group), null);
         table.Pump(rounds: 30);
 
         Assert.Equal(HostState.Playing, table.Host.State);
@@ -100,7 +101,7 @@ public partial class SessionTests
     {
         var table = GroupTable("Anna", "Ben");
         var group = GroupTests.Sample(moves: 0);
-        table.Host.StartGame(500, StartOf(group), null);
+        table.Host.StartGame(500, GameSettings.Classic, StartOf(group), null);
         table.Pump(rounds: 30);
         table.PlayTurn();
 
@@ -122,7 +123,7 @@ public partial class SessionTests
     {
         var first = GroupTable("Anna");
         var group = GroupTests.Sample(moves: 0);
-        first.Host.StartGame(500, StartOf(group), null);
+        first.Host.StartGame(500, GameSettings.Classic, StartOf(group), null);
         first.Pump(rounds: 30);
         for (var turn = 0; turn < 6; turn++)
         {
@@ -132,7 +133,7 @@ public partial class SessionTests
         var saved = first.Host.Placements.ToList();
 
         var second = GroupTable("Ben", "Dora");
-        second.Host.StartGame(500, StartOf(group, saved.Count), saved);
+        second.Host.StartGame(500, GameSettings.Classic, StartOf(group, saved.Count), saved);
         second.Pump(rounds: 4);
         Assert.False(second.Host.IsLocalTurn);
         Assert.All(second.Clients, c => Assert.False(c.IsLocalTurn));
@@ -155,7 +156,7 @@ public partial class SessionTests
     public void RestoringStopsWhereTheSavedGameNoLongerFitsAndTheGameGoesOn()
     {
         var first = GroupTable("Anna");
-        first.Host.StartGame(500, StartOf(GroupTests.Sample(moves: 0)), null);
+        first.Host.StartGame(500, GameSettings.Classic, StartOf(GroupTests.Sample(moves: 0)), null);
         first.Pump(rounds: 30);
         for (var turn = 0; turn < 6; turn++)
         {
@@ -168,7 +169,7 @@ public partial class SessionTests
         saved[3] = new PlacementRecord(bad.Index, 0, 0, bad.Rotation, bad.TileSeed, bad.IsQuestTile, bad.PlacedByPlayer, bad.Score, bad.StackHeight, bad.GeneratedTiles, bad.QuestState);
 
         var second = GroupTable("Anna");
-        second.Host.StartGame(500, StartOf(GroupTests.Sample(moves: 0), saved.Count), saved);
+        second.Host.StartGame(500, GameSettings.Classic, StartOf(GroupTests.Sample(moves: 0), saved.Count), saved);
         second.Pump(rounds: 80);
 
         Assert.Equal(3, second.Host.RestoredMoves);

@@ -3,6 +3,30 @@
 All notable changes for players. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/). Every player in a game needs the same version.
 
+## [Unreleased]
+
+### Added
+- The host chooses how the next game is played, with the game's own mode tabs at the top of the lobby: Classic, Quick,
+  Hard or Custom. Custom opens the game's twelve rule sliders ("Probabilities" and "Other"), with Standard and Random.
+  Everyone sees the choice at once; guests can look at the rules but not change them. An open game keeps its mode.
+- History of the group: every game with its date, mode, rules, points, tiles, unlocks and each player's share, newest
+  first, six per page; a click shows the details. Above it the group's games, best and average score. No maps are kept.
+- "New game" while a game is open now asks first and only sets the open game aside: "Keep playing" brings it back until
+  the new game starts, then it is noted as abandoned in the history.
+
+### Fixed
+- Closing the game while at a table (a lobby open) could crash it on its way out: the mod left the Steam lobby after
+  the game had already shut Steam down. The connection now closes first, while Steam still runs.
+
+### Changed
+- The lobby is laid out anew: mode tabs, players, one line on what the next game will be, buttons in three rows.
+- What a group game unlocks takes effect at once, in the same game, as in a game of your own (until now from the group's
+  next game on). Everyone's game unlocks at the same tile. A game your group began before this version still counts its
+  unlocks from the next game on until it is finished, so that its saved tiles stay the same.
+- Network protocol 11 and group files version 5 (older group files are still read, no progress is lost; their open game
+  continues in Classic). Everyone at a table needs this version. The end of a game is timed by the host, so every
+  player's history is the same.
+
 ## [0.2.1] - 2026-12-19
 
 ### Fixed
@@ -74,6 +98,7 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
 
+[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.2.1...HEAD
 [0.2.1]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.2.1
 [0.2.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.2.0
 [0.1.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.1.0

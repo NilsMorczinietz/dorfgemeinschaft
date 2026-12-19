@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Core.Tests.Support;
 
@@ -34,9 +35,16 @@ internal sealed class FakeGame : IGameAdapter
     /// <summary>The group data of the last game set up; null outside group games.</summary>
     public GroupStart? LastStart { get; private set; }
 
-    public void StartNewGame(int newSeed, GroupStart? start)
+    /// <summary>The settings the last game was set up with.</summary>
+    public GameSettings? LastSettings { get; private set; }
+
+    /// <summary>Sets every game up as Classic, whatever the host asked for (an old or broken copy of the mod).</summary>
+    public bool IgnoresSettings { get; set; }
+
+    public void StartNewGame(int newSeed, GameSettings settings, GroupStart? start)
     {
         LastStart = start;
+        LastSettings = IgnoresSettings ? GameSettings.Classic : settings;
         seed = newSeed + SeedOffset;
         started = true;
         GamesStarted++;
@@ -63,7 +71,8 @@ internal sealed class FakeGame : IGameAdapter
     public bool TryGetGenerator(out int generatorSeed, out int increment, out int contentHash)
     {
         // A group game is set up from the group's progress, like the real game.
-        contentHash = LastStart != null ? LastStart.StartProgress.Hash() + ContentHash : ContentHash;
+        // Like the real game, the content depends on the group's progress and on how the game is played.
+        contentHash = (LastStart != null ? LastStart.StartProgress.Hash() + ContentHash : ContentHash) + (LastSettings?.GetHashCode() ?? 0) - GameSettings.Classic.GetHashCode();
         generatorSeed = seed;
         increment = seed * 3;
         return started && Tick();

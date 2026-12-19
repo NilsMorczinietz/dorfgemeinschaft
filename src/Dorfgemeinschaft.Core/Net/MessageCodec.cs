@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Net;
 
@@ -78,6 +79,10 @@ public static class MessageCodec
                 w.WriteInt32(m.Seed);
                 w.WriteByte((byte)m.PlayerCount);
                 w.WriteBool(m.CatchUp);
+                m.Settings.Write(w);
+                break;
+            case LobbySettingsMessage m:
+                m.Settings.Write(w);
                 break;
             case ReadyMessage m:
                 w.WriteInt32(m.GeneratorSeed);
@@ -124,6 +129,8 @@ public static class MessageCodec
                     w.WriteInt32(m.Tally[i].Tiles);
                     w.WriteInt32(m.Tally[i].Points);
                 }
+
+                w.WriteInt64(m.Ended);
 
                 break;
             case SeatChangedMessage m:
@@ -172,8 +179,9 @@ public static class MessageCodec
             MessageType.Welcome => r.TryReadByte(out var seat) && IsPlayer(seat) ? new WelcomeMessage(seat) : null,
             MessageType.Reject => ReadReject(r),
             MessageType.StartGame => r.TryReadInt32(out var seed) && r.TryReadByte(out var count) && count >= 1 && count <= MaxPlayers
-                && r.TryReadBool(out var catchUp)
-                ? new StartGameMessage(seed, count, catchUp) : null,
+                && r.TryReadBool(out var catchUp) && GameSettings.TryRead(r, out var startSettings)
+                ? new StartGameMessage(seed, count, startSettings!, catchUp) : null,
+            MessageType.LobbySettings => GameSettings.TryRead(r, out var lobbySettings) ? new LobbySettingsMessage(lobbySettings!) : null,
             MessageType.Ready => r.TryReadInt32(out var seed) && r.TryReadInt32(out var step) && r.TryReadInt32(out var content)
                 ? new ReadyMessage(seed, step, content) : null,
             MessageType.Begin => r.TryReadByte(out var first) && IsPlayer(first)
@@ -263,7 +271,12 @@ public static class MessageCodec
             tally.Add(new PlayerTally(name, tiles, points));
         }
 
-        return new GameOverMessage(score, tally);
+        if (!r.TryReadInt64(out var ended) || ended < 0)
+        {
+            return null;
+        }
+
+        return new GameOverMessage(score, tally, ended);
     }
 
     private static PlaceRequestMessage? ReadPlaceRequest(PacketReader r) =>

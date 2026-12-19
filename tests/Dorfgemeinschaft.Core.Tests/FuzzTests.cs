@@ -5,6 +5,7 @@ using Dorfgemeinschaft.Core.Tests.Support;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Protocol;
 using Dorfgemeinschaft.Session;
+using Dorfgemeinschaft.Settings;
 using Xunit;
 
 namespace Dorfgemeinschaft.Core.Tests;
@@ -132,7 +133,7 @@ public class FuzzTests
 
             // A believable start, then garbage and out-of-order messages mixed with real ones.
             network.Host.Send(1, MessageCodec.Encode(new WelcomeMessage(1)));
-            network.Host.Send(1, MessageCodec.Encode(new StartGameMessage(seed, 3)));
+            network.Host.Send(1, MessageCodec.Encode(new StartGameMessage(seed, 3, GameSettings.Classic)));
             for (var round = 0; round < 60; round++)
             {
                 network.Host.Send(1, random.Next(4) == 0 ? HostilePacket(random) : MessageCodec.Encode(MessageSamples.Random(random)));
