@@ -32,6 +32,14 @@ internal static class SharedBoard
     /// <summary>The board in the game scene was loaded for a shared game (also after that game ended).</summary>
     public static bool IsShared { get; private set; }
 
+    /// <summary>
+    /// The board is still the shared game's, but that game is over (ended for everyone, host lost,
+    /// removed, game over) or not started again. It belongs to the group, which goes on only at a
+    /// table, so nobody may play on here alone: input is locked (<c>NetPatches</c>) until the
+    /// player's own game is back (<see cref="Tick"/>).
+    /// </summary>
+    public static bool IsLeftOver => IsShared && !nextLoadIsShared && (NetGame.Active == null || NetGame.Active.InLobby);
+
     /// <summary>Saves of a shared board the game asked for and the mod skipped; for the log.</summary>
     public static int SkippedSaves { get; private set; }
 

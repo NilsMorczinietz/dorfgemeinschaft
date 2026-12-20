@@ -33,6 +33,9 @@ public sealed class GroupDesk
     /// <summary>Every group of this computer, the most recently played first.</summary>
     public IReadOnlyList<Group> Groups => groups.Values.OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Id).ToList();
 
+    /// <summary>The groups this player may open a table with (<see cref="Group.MayHost"/>), the most recently played first.</summary>
+    public IReadOnlyList<Group> Hostable => Groups.Where(g => g.MayHost(ownKey)).ToList();
+
     /// <summary>Host: the group the next game is played with; null for a new group.</summary>
     public Group? Selected => selectedId.HasValue && groups.TryGetValue(selectedId.Value, out var group) ? group : null;
 
@@ -72,20 +75,27 @@ public sealed class GroupDesk
             return false;
         }
 
-        return Select(GroupChooser.Suggest(groups.Values, present, ownKey)?.Id);
+        return Select(GroupChooser.Suggest(Hostable, present, ownKey)?.Id);
     }
 
     /// <summary>Host: plays with this group (null: a new one) whoever comes.</summary>
-    public void Choose(Group? group)
+    /// <returns>False, choosing nothing, for a group whose host is somebody else: it is opened only at its host's table.</returns>
+    public bool Choose(Group? group)
     {
+        if (group != null && !group.MayHost(ownKey))
+        {
+            return false;
+        }
+
         ChoseManually = true;
         Select(group?.Id);
+        return true;
     }
 
     /// <summary>Host: the next choice in line (groups with the most players present first, then a new group).</summary>
     public void SelectNext(IReadOnlyCollection<string> present)
     {
-        var order = GroupChooser.Rank(groups.Values, present).Select(g => (Guid?)g.Id).Concat(new Guid?[] { null }).ToList();
+        var order = GroupChooser.Rank(Hostable, present).Select(g => (Guid?)g.Id).Concat(new Guid?[] { null }).ToList();
         var index = order.IndexOf(selectedId);
         ChoseManually = true;
         Select(order[(index + 1) % order.Count]);
@@ -110,7 +120,9 @@ public sealed class GroupDesk
             return false;
         }
 
-        Put(Group.Merge(selected, copy));
+        // The guest's copy cannot make anyone else the host.
+        var merged = Group.Merge(selected, copy);
+        Put(merged.Host == selected.Host ? merged : merged.WithHost(selected.Host));
         return true;
     }
 
@@ -130,7 +142,14 @@ public sealed class GroupDesk
             throw new ArgumentOutOfRangeException(nameof(newGames));
         }
 
-        var group = (Selected ?? Group.New(Guid.NewGuid(), now, GroupProgress.Empty)).WithMembers(players ?? throw new ArgumentNullException(nameof(players)));
+        if (Selected is { } chosen && !chosen.MayHost(ownKey))
+        {
+            throw new InvalidOperationException("Only the group's host opens a table with it.");
+        }
+
+        // A new group is this player's; one saved before hosts were noted becomes theirs now.
+        var group = (Selected ?? Group.New(Guid.NewGuid(), now, GroupProgress.Empty)).HostedBy(ownKey)
+            .WithMembers(players ?? throw new ArgumentNullException(nameof(players)));
         GroupGameStart begun;
         if (Plan == GroupPlan.Continue)
         {

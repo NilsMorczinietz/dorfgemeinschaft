@@ -13,9 +13,11 @@ namespace Dorfgemeinschaft.Plugin.Steam;
 /// <summary>
 /// The save games (groups) of this computer as cards, made from the game's save cards: the board of
 /// the last game as the picture, its name where a save game has its score, who plays in it over the
-/// picture when pointed at. The "+" creates a new save game (with a name), a click on a card opens a
-/// table with it (or joins a friend's open table), the hexagon in its corner deletes it here (the
-/// others keep their copies). Only while no table is open; more than fit are paged through.
+/// picture when pointed at. The "+" creates a new save game (with a name) of this player's, a click on
+/// a card opens a table with it (or joins a friend's open table). A save game whose host is somebody
+/// else opens only at that host's table: its card names the host, and a click says so. The hexagon
+/// in a card's corner deletes it here (the others keep their copies). Only while no table is open;
+/// more than fit are paged through.
 /// </summary>
 internal sealed partial class SteamLobby
 {
@@ -27,6 +29,9 @@ internal sealed partial class SteamLobby
 
     /// <summary>A save game this player was removed from, clicked: the note about it waits to be closed.</summary>
     private Group? removedGroupShown;
+
+    /// <summary>Somebody else's save game, clicked while it is not open: the note who opens it waits to be closed.</summary>
+    private Group? othersGroupShown;
 
     /// <summary>The groups on the cards; read again (null) when the screen opens, after a game and after a change.</summary>
     private List<Group>? groupList;
@@ -85,8 +90,13 @@ internal sealed partial class SteamLobby
                 continue;
             }
 
-            // A friend's table for the save game is joined, not opened a second time.
-            cards.Add(OpenTableCard(chosen, picture) ?? new MenuCard(GroupTitle(chosen), Details(chosen), () => HostWith(chosen), () => groupToDelete = chosen)
+            // A friend's table for the save game is joined, not opened a second time; only its host opens one.
+            var ours = chosen.MayHost(OwnKey) || chosen.Host.Length == 0;
+            cards.Add(OpenTableCard(chosen, picture) ?? new MenuCard(
+                GroupTitle(chosen),
+                ours ? Details(chosen) : Details(chosen) + "\n" + Localizer.F(UiText.GroupCardHost, HostName(chosen)),
+                ours ? () => HostWith(chosen) : () => othersGroupShown = chosen,
+                () => groupToDelete = chosen)
             {
                 Picture = picture,
             });
@@ -129,6 +139,18 @@ internal sealed partial class SteamLobby
                 },
             };
         }
+        else if (othersGroupShown != null)
+        {
+            var shown = othersGroupShown;
+            void Close() => othersGroupShown = null;
+            content.Dialog = new PopupContent(
+                GroupTitle(shown),
+                Localizer.F(UiText.GroupHostOnly, HostName(shown)),
+                new PanelButton(Localizer.T(UiText.Back), Close))
+            {
+                Cancel = Close,
+            };
+        }
         else if (removedGroupShown != null)
         {
             var shown = removedGroupShown;
@@ -147,6 +169,10 @@ internal sealed partial class SteamLobby
             };
         }
     }
+
+    /// <summary>The name the save game knows its host by (its host has always played in it, so is among its members).</summary>
+    private static string HostName(Group group) =>
+        group.Members.FirstOrDefault(m => m.Key == group.Host)?.Name ?? Localizer.T(UiText.GroupHostUnknown);
 
     /// <summary>This player's key, as the save games name their players.</summary>
     private string OwnKey => selfId != 0 ? SteamTransport.KeyFor(selfId) : string.Empty;
@@ -226,7 +252,8 @@ internal sealed partial class SteamLobby
         }
 
         groupNameDraft = null;
-        var group = Group.New(Guid.NewGuid(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), GroupProgress.Empty, title);
+        // This player's save game: only they open it (without Steam's identity yet, the first table names the host).
+        var group = Group.New(Guid.NewGuid(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), GroupProgress.Empty, title, OwnKey.Length > 0 ? OwnKey : null);
         if (!Store.Save(group))
         {
             message = () => Localizer.T(UiText.GroupSaveFailed);

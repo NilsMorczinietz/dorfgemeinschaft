@@ -13,7 +13,9 @@ namespace Dorfgemeinschaft.Plugin.Ui;
 /// game's own preview tile moves along, see <c>NetGame.MirrorRemotePreview</c>) and, for a few
 /// seconds, over the tile somebody else has just placed; pale over the free spots the other
 /// players point at. A ping (<c>NetGame.PingKey</c>) sends rings out from its spot and shows the
-/// player's tag there, pulsing, for a few seconds. Tags on the same spot stack; a tag whose spot is
+/// player's tag there, pulsing, for a few seconds; it stands in for the player's white or pale tag on
+/// that spot meanwhile, and a new ping on the same spot replaces the old one, so a player never has
+/// two tags on one spot. Tags of different players on the same spot stack; a tag whose spot is
 /// off screen waits at the edge of the screen with an arrow towards it, and a click on it brings
 /// the spot into view.
 /// </summary>
@@ -47,6 +49,7 @@ internal sealed class BoardMarks
     private readonly List<Image> rings = new List<Image>();
     private readonly List<(PlayerBeacon Beacon, float Since)> beacons = new List<(PlayerBeacon Beacon, float Since)>();
     private readonly List<(int Q, int R)> taken = new List<(int Q, int R)>();
+    private readonly List<(int PlayerIndex, int Q, int R)> pinged = new List<(int PlayerIndex, int Q, int R)>();
     private readonly Sprite? ringSprite;
     private int placedNumber = -1;
     private float placedSince;
@@ -65,6 +68,7 @@ internal sealed class BoardMarks
     {
         var camera = Camera.main;
         taken.Clear();
+        pinged.Clear();
         if (net == null || camera == null || !net.IsPlaying || net.IsCatchingUp)
         {
             held.Hide();
@@ -85,6 +89,8 @@ internal sealed class BoardMarks
             if (beacon.Number > beaconSeen)
             {
                 beaconSeen = beacon.Number;
+                // Pinging the same spot again starts it over instead of adding a second tag.
+                beacons.RemoveAll(entry => entry.Beacon.PlayerIndex == beacon.PlayerIndex && entry.Beacon.Q == beacon.Q && entry.Beacon.R == beacon.R);
                 beacons.Add((beacon, now));
             }
         }
@@ -113,6 +119,7 @@ internal sealed class BoardMarks
                 pinging.Add(new Tag(factory));
             }
 
+            pinged.Add((beacon.PlayerIndex, beacon.Q, beacon.R));
             var fade = Mathf.Clamp01((BeaconSeconds - age) / 0.4f);
             var pulse = 1f + (0.08f * Mathf.Abs(Mathf.Sin(age * Mathf.PI * 2f)));
             Show(pinging[tagCount++], net, camera, beacon.Q, beacon.R, beacon.PlayerIndex, seats[beacon.PlayerIndex].Name, fade, TurnDisplay.Ping, pulse);
@@ -123,6 +130,7 @@ internal sealed class BoardMarks
 
         // The tile the player on turn holds.
         if (!(net.RemotePreview is { Visible: true } preview && preview.PlayerIndex < seats.Count
+            && !pinged.Contains((preview.PlayerIndex, preview.Q, preview.R))
             && Show(held, net, camera, preview.Q, preview.R, preview.PlayerIndex, seats[preview.PlayerIndex].Name, 1f, TurnDisplay.Active, 1f)))
         {
             held.Hide();
@@ -139,7 +147,7 @@ internal sealed class BoardMarks
 
             var age = now - placedSince;
             var alpha = age < PlacedHoldSeconds ? 1f : 1f - ((age - PlacedHoldSeconds) / PlacedFadeSeconds);
-            showPlaced = alpha > 0f
+            showPlaced = alpha > 0f && !pinged.Contains((last.PlayerIndex, last.Q, last.R))
                 && Show(placed, net, camera, last.Q, last.R, last.PlayerIndex, seats[last.PlayerIndex].Name, alpha, TurnDisplay.Active, 1f);
         }
 
@@ -151,7 +159,8 @@ internal sealed class BoardMarks
         var count = 0;
         foreach (var pointer in net.RemotePointers)
         {
-            if (pointer.PlayerIndex >= seats.Count || seats[pointer.PlayerIndex].Status != SeatStatus.Playing)
+            if (pointer.PlayerIndex >= seats.Count || seats[pointer.PlayerIndex].Status != SeatStatus.Playing
+                || pinged.Contains((pointer.PlayerIndex, pointer.Q, pointer.R)))
             {
                 continue;
             }

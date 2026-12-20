@@ -10,7 +10,8 @@ namespace Dorfgemeinschaft.Plugin.Patches;
 /// <summary>
 /// While a network game runs, the local player's input no longer changes the board directly:
 /// placing a tile becomes a request to the host, and only what the host confirms is placed.
-/// Without a network game every hook lets the original method run untouched.
+/// Without a network game every hook lets the original method run untouched, except on a shared
+/// board left over from one: nobody plays on there alone (<see cref="SharedBoard.IsLeftOver"/>).
 /// </summary>
 [HarmonyPatch]
 internal static class NetPatches
@@ -25,8 +26,9 @@ internal static class NetPatches
             return true;
         }
 
-        // A click on one of the mod's panels also reaches the game; it is not a move.
-        if (ModPanel.PointerIsOverPanel)
+        // A click on one of the mod's panels also reaches the game; it is not a move. A shared game
+        // that is over cannot be played on alone.
+        if (ModPanel.PointerIsOverPanel || SharedBoard.IsLeftOver)
         {
             return false;
         }
@@ -44,16 +46,16 @@ internal static class NetPatches
     /// <summary>Tools (deleting tiles, filling holes, picking tiles) would change the board outside the shared game.</summary>
     [HarmonyPrefix]
     [HarmonyPatch(typeof(InputRouter), nameof(InputRouter.UseTool))]
-    private static bool BeforeUseTool() => NetGame.Active == null;
+    private static bool BeforeUseTool() => NetGame.Active == null && !SharedBoard.IsLeftOver;
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(InputRouter), nameof(InputRouter.SwitchToTool))]
-    private static bool BeforeSwitchToTool(ToolId targetTool) => NetGame.Active == null || targetTool == ToolId.None;
+    private static bool BeforeSwitchToTool(ToolId targetTool) => (NetGame.Active == null && !SharedBoard.IsLeftOver) || targetTool == ToolId.None;
 
     /// <summary>A player cannot throw a tile away in a shared game (the game still discards tiles that fit nowhere).</summary>
     [HarmonyPrefix]
     [HarmonyPatch(typeof(InputRouter), nameof(InputRouter.DiscardCurrentPreviewTileFromInput))]
-    private static bool BeforeDiscardFromInput() => NetGame.Active == null;
+    private static bool BeforeDiscardFromInput() => NetGame.Active == null && !SharedBoard.IsLeftOver;
 
     /// <summary>
     /// The game can take back one turn (<c>UndoTracker</c>). In a shared game a placed tile stays
@@ -62,11 +64,12 @@ internal static class NetPatches
     /// </summary>
     [HarmonyPrefix]
     [HarmonyPatch(typeof(InputRouter), nameof(InputRouter.Undo))]
-    private static bool BeforeUndo() => NetGame.Active == null;
+    private static bool BeforeUndo() => NetGame.Active == null && !SharedBoard.IsLeftOver;
 }
 
 /// <summary>
-/// While it is another player's turn, the local player cannot move, turn or place the tile. The
+/// While it is another player's turn, or on a shared board whose game is over
+/// (<see cref="SharedBoard.IsLeftOver"/>), the local player cannot move, turn or place the tile. The
 /// game has its own switch for that (<c>InteractionRestriction.tileControlsAllowed</c>, used during
 /// effects). It is turned off only for the duration of each input call and put back afterwards, so
 /// the game's own use of the switch is not disturbed and everything else (camera, zoom with the
@@ -90,7 +93,7 @@ internal static class TurnLockPatches
         __state = null;
         var net = NetGame.Active;
         var restriction = __instance.interactionRestriction;
-        if (net != null && !net.IsLocalTurn && restriction != null && restriction.tileControlsAllowed)
+        if (((net != null && !net.IsLocalTurn) || SharedBoard.IsLeftOver) && restriction != null && restriction.tileControlsAllowed)
         {
             restriction.tileControlsAllowed = false;
             __state = restriction;

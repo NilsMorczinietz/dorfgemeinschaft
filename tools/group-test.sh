@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
 # Plays eight evenings of one group of friends with tools/net-test.sh and checks what the groups
-# kept in between: progress shared, a paused game continued by other members, a newcomer taken in,
-# the longer of two copies of an open game chosen, a finished game never coming back, and what a
-# game unlocks taking effect at once, also when the game is built again or continued.
+# kept in between: progress shared, the save game opened only by its host, a paused game continued,
+# a newcomer taken in, a finished game never coming back, and what a game unlocks taking effect at
+# once, also when the game is built again or continued.
 #
 #   tools/group-test.sh [seed] [at-once|next-game] [classic|modes]
 #
-#   1. anna hosts ben and carl, a new group, 8 tiles, then they stop.
-#   2. carl hosts dora (ben is away): same group, the game is continued after 8 tiles, to 16.
-#   3. anna hosts ben and dora: anna has only 8 tiles saved, dora 16; dora's copy is taken in,
-#      the game continues after 16 tiles and is played to its end.
-#   4. ben hosts carl: carl still has the game open (16 tiles), but it is finished: a new game.
-#   5. carl hosts ben: they continue that game to its end.
-#   6. carl hosts anna: a new game, 24 tiles; by now the group has placed more than 100 tiles,
-#      which completes the first level of "Landscaper" during the game: its reward takes effect at
-#      once, in both games alike. After 20 tiles anna reports a wrong state on purpose and builds
-#      her game again from its start: the reward is reset and unlocked again at the same placement.
+#   1. anna hosts ben and carl, a new group (anna's), 8 tiles, then they stop.
+#   2. carl hosts dora with the most recent save game: anna's opens only at anna's table, so carl
+#      gets a new group of his own; anna's open game stays as it was.
+#   3. anna hosts ben and dora: the game is continued after 8 tiles and played to its end; dora
+#      joins the group.
+#   4. anna hosts carl: carl still has the game open (8 tiles), but it is finished: a new game, 6 tiles.
+#   5. anna hosts ben: they continue that game to its end (ben was not there in evening 4).
+#   6. anna hosts carl: a new game, 24 tiles; by now the group has placed about 100 tiles, which
+#      completes the first level of "Landscaper" during the game: its reward takes effect at once, in
+#      both games alike. After 20 tiles carl reports a wrong state on purpose and builds his game
+#      again from its start: the reward is reset and unlocked again at the same placement.
 #   7. anna hosts carl: they continue that game to its end. Its 24 tiles are placed again, and the
 #      reward is unlocked again at the same placement in both games (any other tile would stop the game).
 #   8. anna hosts ben: a new game to its end begins with the reward unlocked, for both alike. After
 #      6 tiles ben's game is killed; started again, it joins with the same content and catches up.
+#
+# Copies of guests that are longer than the host's (members who played on without the host) only
+# arise in save games from before hosts were noted; the unit tests cover them (GroupDeskTests).
 #
 # With next-game, every new game is begun under the rule of games begun before 0.3.0 (UNLOCKS of
 # tools/net-test.sh): the reward of evening 6 only counts from the next game on, also when evening 7
@@ -70,56 +74,57 @@ echo "--- checks after evening 1"
 for name in anna ben carl; do
   check "$name started a new group" '[ "$(field '"$name"' group-plan)" = newgroup ]'
   check "$name saved the open game (8 tiles)" '[ "$(field '"$name"' group-open-game)" = "8 placements" ]'
+  check "$name knows it as anna's save game" '[ "$(field '"$name"' group-host)" = anna ]'
 done
 
-evening 2 "carl dora" latest 16
+evening 2 "carl dora" latest 4
 echo "--- checks after evening 2"
-check "carl continued the group's game" '[ "$(field carl group-plan)" = continue ] && [ "$(field carl group | cut -d, -f1)" = "$group" ]'
-check "the 8 saved tiles were placed again, none dropped" '[ "$(field carl restored)" = 8 ] && [ "$(field carl restore-skipped)" = 0 ]'
-check "dora joined the group (4 members)" '[ "$(field dora group)" = "$group, 4 members" ]'
-check "dora saved the continued game (16 tiles)" '[ "$(field dora group-open-game)" = "16 placements" ]'
+check "carl could not open anna's save game: a new group of his own" \
+  '[ "$(field carl group-plan)" = newgroup ] && [ "$(field carl group | cut -d, -f1)" != "$group" ] && [ "$(field carl group-host)" = carl ]'
+check "dora plays in carl's group, not anna's" '[ "$(field dora group | cut -d, -f1)" = "$(field carl group | cut -d, -f1)" ]'
 
 evening 3 "anna ben dora" auto 0
 echo "--- checks after evening 3"
-check "anna took in dora's longer game and continued it" '[ "$(field anna group-plan)" = continue ] && [ "$(field anna restored)" = 16 ]'
-check "nothing of it was dropped" '[ "$(field anna restore-skipped)" = 0 ]'
+check "anna continued her game where it was left" '[ "$(field anna group-plan)" = continue ] && [ "$(field anna group | cut -d, -f1)" = "$group" ]'
+check "the 8 saved tiles were placed again, none dropped" '[ "$(field anna restored)" = 8 ] && [ "$(field anna restore-skipped)" = 0 ]'
+check "dora joined the group (4 members)" '[ "$(field dora group)" = "$group, 4 members" ]'
 for name in anna ben dora; do
   check "$name closed the finished game" '[ "$(field '"$name"' group-open-game)" = none ] && [ "$(field '"$name"' group-games-finished)" = 1 ]'
   check "$name has it in the history, in Classic" '[ "$(history '"$name"')" = 1 ] && [[ "$(field '"$name"' group-history-last)" == "finished classic "* ]]'
 done
 
-evening 4 "ben carl" auto 6
+evening 4 "anna carl" auto 6
 echo "--- checks after evening 4"
-check "the finished game did not come back: a new game" '[ "$(field ben group-plan)" = newgame ] && [ "$(field ben restored)" = 0 ]'
-check "still the same group" '[ "$(field ben group | cut -d, -f1)" = "$group" ]'
+check "the finished game did not come back: a new game" '[ "$(field anna group-plan)" = newgame ] && [ "$(field anna restored)" = 0 ]'
+check "still the same group" '[ "$(field anna group | cut -d, -f1)" = "$group" ]'
 check "carl now knows the game as finished" '[ "$(field carl group-games-finished)" = 1 ] && [ "$(field carl group-open-game)" = "6 placements" ]'
-check "ben and carl have the same progress" '[ "$(field ben group-progress)" = "$(field carl group-progress)" ]'
-check "the new game is played as asked ($(mode_of 4))" '[ "$(field ben game-settings)" = "$(mode_of 4)" ]'
-check "carl took in the history of the group" '[ "$(history carl)" = 1 ] && [ "$(field carl group-history)" = "$(field ben group-history)" ]'
+check "anna and carl have the same progress" '[ "$(field anna group-progress)" = "$(field carl group-progress)" ]'
+check "the new game is played as asked ($(mode_of 4))" '[ "$(field anna game-settings)" = "$(mode_of 4)" ]'
+check "carl took in the history of the group" '[ "$(history carl)" = 1 ] && [ "$(field carl group-history)" = "$(field anna group-history)" ]'
 
-evening 5 "carl ben" auto 0
+evening 5 "anna ben" auto 0
 echo "--- checks after evening 5"
-check "carl continued the game of evening 4" '[ "$(field carl group-plan)" = continue ] && [ "$(field carl restored)" = 6 ]'
-check "both closed it at its end" '[ "$(field carl group-games-finished)" = 2 ] && [ "$(field ben group-games-finished)" = 2 ]'
-check "it kept its mode ($(mode_of 4))" '[ "$(field carl game-settings)" = "$(mode_of 4)" ]'
+check "anna continued the game of evening 4" '[ "$(field anna group-plan)" = continue ] && [ "$(field anna restored)" = 6 ]'
+check "both closed it at its end" '[ "$(field anna group-games-finished)" = 2 ] && [ "$(field ben group-games-finished)" = 2 ]'
+check "it kept its mode ($(mode_of 4))" '[ "$(field anna game-settings)" = "$(mode_of 4)" ]'
 check "both have it in the history, in that mode" \
-  '[ "$(history carl)" = 2 ] && [ "$(field ben group-history)" = "$(field carl group-history)" ] && [[ "$(field carl group-history-last)" == "finished $(mode_of 4) "* ]]'
+  '[ "$(history anna)" = 2 ] && [ "$(field ben group-history)" = "$(field anna group-history)" ] && [[ "$(field anna group-history-last)" == "finished $(mode_of 4) "* ]]'
 
-unlocked_before="$(field carl group-unlocked | cut -d' ' -f1)"
-evening 6 "carl anna" auto 24 desync 20
+unlocked_before="$(field anna group-unlocked | cut -d' ' -f1)"
+evening 6 "anna carl" auto 24 desync 20
 echo "--- checks after evening 6"
-check "a new game under the rule asked for ($unlocks)" '[ "$(field carl group-plan)" = newgame ] && [ "$(field carl unlock-timing)" = "$unlocks" ]'
-check "anna caught up with the group's progress" '[ "$(field anna group-progress)" = "$(field carl group-progress)" ]'
-check "the group unlocked something during the game" '[ "$(field carl group-unlocked | cut -d" " -f1)" -gt "${unlocked_before:-0}" ]'
-in_game_6="$(field carl unlocks-in-game)"
+check "a new game under the rule asked for ($unlocks)" '[ "$(field anna group-plan)" = newgame ] && [ "$(field anna unlock-timing)" = "$unlocks" ]'
+check "carl caught up with the group's progress" '[ "$(field carl group-progress)" = "$(field anna group-progress)" ]'
+check "the group unlocked something during the game" '[ "$(field anna group-unlocked | cut -d" " -f1)" -gt "${unlocked_before:-0}" ]'
+in_game_6="$(field anna unlocks-in-game)"
 if [ "$unlocks" = at-once ]; then
   check "it took effect at once, in both games alike" \
-    '[ "${in_game_6%% *}" -ge 1 ] && [ "$(field anna unlocks-in-game)" = "$in_game_6" ] && [ "$(field carl unlocks-for-next-game)" = 0 ]'
+    '[ "${in_game_6%% *}" -ge 1 ] && [ "$(field carl unlocks-in-game)" = "$in_game_6" ] && [ "$(field anna unlocks-for-next-game)" = 0 ]'
 else
   check "it only counts from the next game on, for both alike" \
-    '[ "$(field carl unlocks-for-next-game)" -ge 1 ] && [ "$(field anna unlocks-for-next-game)" = "$(field carl unlocks-for-next-game)" ] && [ "$in_game_6" = 0 ]'
+    '[ "$(field anna unlocks-for-next-game)" -ge 1 ] && [ "$(field carl unlocks-for-next-game)" = "$(field anna unlocks-for-next-game)" ] && [ "$in_game_6" = 0 ]'
 fi
-echo "unlocked in evening 6: $in_game_6 at once, $(field carl unlocks-for-next-game) for the next game"
+echo "unlocked in evening 6: $in_game_6 at once, $(field anna unlocks-for-next-game) for the next game"
 
 evening 7 "anna carl" auto 0
 echo "--- checks after evening 7"

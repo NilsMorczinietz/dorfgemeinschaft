@@ -6,4 +6,8 @@
     <TargetFrameworks>net472;net10.0</TargetFrameworks>
     <RootNamespace>Dorfgemeinschaft</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The tests build groups as older files had them (Group.WithHost). -->
+    <InternalsVisibleTo Include="Dorfgemeinschaft.Core.Tests" />
+  </ItemGroup>
 </Project>

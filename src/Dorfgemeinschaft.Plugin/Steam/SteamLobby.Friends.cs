@@ -134,13 +134,14 @@ internal sealed partial class SteamLobby
         }
 
         var host = PlayerName.Sanitize(SteamNative.GetFriendPersonaName(SteamNative.Friends(), friend));
-        openTables[group] = new SeenTable(lobby, host, players, Time.realtimeSinceStartup);
+        openTables[group] = new SeenTable(lobby, host, SteamTransport.KeyFor(friend), players, Time.realtimeSinceStartup);
     }
 
     /// <summary>The card of a group a friend has a table open for: the line says where, and a click sits down there.</summary>
     private MenuCard? OpenTableCard(Group group, UnityEngine.Texture2D? picture)
     {
-        if (!openTables.TryGetValue(group.Id, out var table))
+        // Only its host opens a table with a save game; another member's table for it is not shown.
+        if (!openTables.TryGetValue(group.Id, out var table) || (group.Host.Length > 0 && group.Host != table.HostKey))
         {
             return null;
         }
@@ -171,10 +172,11 @@ internal sealed partial class SteamLobby
 
     private sealed class SeenTable
     {
-        public SeenTable(ulong lobby, string host, int players, float seenAt)
+        public SeenTable(ulong lobby, string host, string hostKey, int players, float seenAt)
         {
             Lobby = lobby;
             Host = host;
+            HostKey = hostKey;
             Players = players;
             SeenAt = seenAt;
         }
@@ -182,6 +184,9 @@ internal sealed partial class SteamLobby
         public ulong Lobby { get; }
 
         public string Host { get; }
+
+        /// <summary>The host's player key, as save games name their host.</summary>
+        public string HostKey { get; }
 
         public int Players { get; }
 

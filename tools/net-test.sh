@@ -275,6 +275,11 @@ echo "--- checks ($scenario)"
 case "$scenario" in
   normal)
     for name in "${names[@]}"; do check "$name finished the game" "ok $name"; done
+    # The host ended the game for everyone with tiles left: nobody can play on alone on the board left over
+    # (after a real game over there is no tile left to try).
+    for name in "${names[@]}"; do
+      check "$name cannot play on alone after the end" '[[ "$(field '"$name"' left-over-lock)" =~ ^(ok|game\ over)$ ]]'
+    done
     check "no desync reported" '[ "$(field "$host_name" desync-reports)" = 0 ]'
     check "everyone stayed" '[ "$(field "$host_name" players)" = "$players at the start, $players at the end" ]'
     for name in "${names[@]:1}"; do check "$name has the host's board" "same_as_host $name"; done
@@ -297,6 +302,7 @@ case "$scenario" in
       # In a very short game the others' tiles may all lie in the middle of the view: one player is enough there.
       if [ "$moves" -eq 0 ] || [ "$moves" -ge 8 ]; then
         check "$name moved the view to another player" '[ "$(field '"$name"' focus-moves)" -gt 0 ]'
+        check "$name stopped showing a tile the player on turn no longer held" '[ "$(field '"$name"' previews-hidden)" -gt 0 ]'
       fi
     done
     if [ "$moves" -gt 0 ] && [ "$moves" -lt 8 ]; then

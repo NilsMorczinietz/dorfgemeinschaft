@@ -84,6 +84,9 @@ internal sealed partial class NetGame : MonoBehaviour
     private PlayerPreview? mirrored;
     private float mirroredSince;
     private int previewsShown;
+    private int previewsHidden;
+    private int botHolds;
+    private bool botLetsGo;
     private BotHold? botHold;
     private (bool Visible, int Q, int R) sentPointer;
     private (bool Visible, int Q, int R) pointer;
@@ -750,12 +753,21 @@ internal sealed partial class NetGame : MonoBehaviour
         }
     }
 
-    /// <summary>Moves this game's preview tile to where the player on turn holds theirs.</summary>
+    /// <summary>
+    /// Moves this game's preview tile to where the player on turn holds theirs, and takes it off the
+    /// board again when they no longer hold it over a free spot (as their own game does), so it never
+    /// looks placed where it was only tried.
+    /// </summary>
     private void MirrorRemotePreview()
     {
         var preview = RemotePreview;
         if (preview is not { Visible: true } shown || !IsPlaying || IsLocalTurn)
         {
+            if (mirrored != null && IsPlaying && !IsLocalTurn && adapter.TakeTileOffBoard())
+            {
+                previewsHidden++;
+            }
+
             mirrored = null;
             return;
         }
@@ -864,6 +876,17 @@ internal sealed partial class NetGame : MonoBehaviour
             botHold = adapter.TryGetCurrentTile(out tileSeed) && adapter.TryPreviewRandomMove(botRandom, out var q, out var r, out var rotation)
                 ? new BotHold(tileSeed, q, r, rotation, now)
                 : null;
+            // Every third tile the bot first takes it off the board for a while, like a player moving the mouse
+            // away, so the runs check that the others stop showing it (the moves themselves stay the same).
+            botLetsGo = botHold != null && ++botHolds % 3 == 2;
+            return;
+        }
+
+        if (botLetsGo && now - hold.Since >= BotHoverSeconds)
+        {
+            botLetsGo = false;
+            adapter.TakeTileOffBoard();
+            botHold = new BotHold(hold.TileSeed, hold.Q, hold.R, hold.Rotation, now);
             return;
         }
 
@@ -913,11 +936,23 @@ internal sealed partial class NetGame : MonoBehaviour
 
         var placements = host?.PlacementsConfirmed ?? client?.PlacementsApplied ?? 0;
         var recordingPath = recorder.CurrentPath;
+        // Unattended runs check that the board left over cannot be played on alone (it belongs to the group).
+        // After a real game over there is no tile left to try.
+        var leftOverLock = setup.ResultPath == null || !SharedBoard.IsLeftOver ? "not checked"
+            : adapter.IsGameOver ? "game over"
+            : adapter.ProbeTurnLock() ?? "not checked";
+
         // A lock that let input through fails the run, whatever else happened.
         if (success && turnLock.StartsWith("FAILED", StringComparison.Ordinal))
         {
             success = false;
             message = "turn lock " + turnLock;
+            outcome = GameOutcome.Failed(message);
+        }
+        else if (success && leftOverLock.StartsWith("FAILED", StringComparison.Ordinal))
+        {
+            success = false;
+            message = "left-over board " + leftOverLock;
             outcome = GameOutcome.Failed(message);
         }
 
@@ -929,10 +964,12 @@ internal sealed partial class NetGame : MonoBehaviour
             "placements: " + placements.ToString(CultureInfo.InvariantCulture),
             "rejected-moves: " + rejectedMoves.ToString(CultureInfo.InvariantCulture),
             "turn-lock: " + turnLock,
+            "left-over-lock: " + leftOverLock,
             "players: " + (host != null ? $"{playersAtStart} at the start, {playersAtEnd} at the end" : "-"),
             "desync-reports: " + (host?.DesyncReports ?? 0).ToString(CultureInfo.InvariantCulture),
             "longest-silence: " + (host != null ? (host.LongestSilenceMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "-"),
             "previews-shown: " + previewsShown.ToString(CultureInfo.InvariantCulture),
+            "previews-hidden: " + previewsHidden.ToString(CultureInfo.InvariantCulture),
             "pointers-shown: " + pointersShown.ToString(CultureInfo.InvariantCulture),
             "beacons-shown: " + beaconsShown.ToString(CultureInfo.InvariantCulture),
             "focus-moves: " + focusMoves.ToString(CultureInfo.InvariantCulture),

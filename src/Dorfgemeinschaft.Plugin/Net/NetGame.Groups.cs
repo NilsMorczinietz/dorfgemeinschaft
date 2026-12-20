@@ -275,13 +275,14 @@ internal sealed partial class NetGame
             if (setup.GroupId is { } chosen)
             {
                 var group = desk.Find(chosen);
-                if (group != null)
-                {
-                    desk.Choose(group);
-                }
-                else
+                if (group == null)
                 {
                     Plugin.Log.LogWarning("Groups: the group chosen in the menu is not there; the lobby suggests one.");
+                }
+                else if (!desk.Choose(group))
+                {
+                    // The menu offers only the player's own; a game goes out from its host only.
+                    Plugin.Log.LogWarning("Groups: the group chosen in the menu is somebody else's to open; the lobby suggests one of this player's.");
                 }
             }
             else if (setup.Group == GroupChoice.New)
@@ -291,13 +292,14 @@ internal sealed partial class NetGame
             else if (setup.Group == GroupChoice.Founded)
             {
                 // As from the menu's "+" card: a named group without members, chosen before anyone comes.
-                var founded = Group.New(Guid.NewGuid(), Now(), GroupProgress.Empty, FoundedTitle);
+                var founded = Group.New(Guid.NewGuid(), Now(), GroupProgress.Empty, FoundedTitle, ownKey);
                 desk.Put(founded);
                 desk.Choose(founded);
             }
             else if (setup.Group == GroupChoice.Latest)
             {
-                var groups = desk.Groups;
+                // The most recent one this player may open: somebody else's goes on only at its host's table.
+                var groups = desk.Hostable;
                 desk.Choose(groups.Count > 0 ? groups[0] : null);
             }
         }
@@ -520,6 +522,8 @@ internal sealed partial class NetGame
         yield return "group: " + (group == null ? "-" : group.Id.ToString("N", CultureInfo.InvariantCulture) + ", " + group.ActiveMembers.Count.ToString(CultureInfo.InvariantCulture) + " members");
         yield return "group-plan: " + (startedPlan?.ToString().ToLowerInvariant() ?? "-");
         yield return "group-title: " + (group == null || group.Title.Length == 0 ? "-" : group.Title);
+        yield return "group-host: " + (group == null || group.Host.Length == 0 ? "-"
+            : group.Members.FirstOrDefault(m => m.Key == group.Host)?.Name ?? group.Host);
         yield return "restored: " + (host?.RestoredMoves ?? client?.Start?.MovesToRestore ?? 0).ToString(CultureInfo.InvariantCulture);
         yield return "restore-skipped: " + RestoreSkipped.ToString(CultureInfo.InvariantCulture);
         yield return "unlock-timing: " + (startedUnlocks is { } unlocks ? UnlockRule(unlocks) : "-");

@@ -128,6 +128,13 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 else
                 {
                     ShowOutcome(outcome, OwnName());
+                    // The board belongs to the group and is locked now. Out of the shared game the menu says
+                    // why, and the player's own game comes back behind it; at game over the game's own end
+                    // screen comes first.
+                    if (SharedBoard.IsShared && outcome.Kind != OutcomeKind.GameOver)
+                    {
+                        menu?.Open();
+                    }
                 }
 
                 break;

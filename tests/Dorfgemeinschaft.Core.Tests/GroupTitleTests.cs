@@ -119,11 +119,18 @@ public class GroupTitleTests
 
     /// <summary>
     /// A group file of an older version around this body (of the current version, as the tests derive older bodies
-    /// from it), with its own checksum. Before version 7 the group had no time of its last renaming (its last eight
-    /// bytes), before version 6 members had no state: both are taken out of the body here.
+    /// from it), with its own checksum. Before version 8 the group had no host (its last byte: none noted), before
+    /// version 7 no time of its last renaming (the eight bytes before), before version 6 members had no state: all are
+    /// taken out of the body here.
     /// </summary>
     internal static byte[] OldFile(int version, byte[] body)
     {
+        if (version < 8)
+        {
+            Assert.Equal(0, body[body.Length - 1]);
+            body = body.Take(body.Length - 1).ToArray();
+        }
+
         if (version < 7)
         {
             Assert.All(body.Skip(body.Length - 8), b => Assert.Equal(0, b));

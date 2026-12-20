@@ -269,9 +269,11 @@ public sealed class Group
         int bestScore,
         string? title = null,
         IEnumerable<GameRecord>? history = null,
-        long titleChanged = 0)
+        long titleChanged = 0,
+        string? host = null)
     {
-        if (id == Guid.Empty || created < 0 || lastPlayed < 0 || gamesFinished < 0 || bestScore < 0 || titleChanged < 0)
+        if (id == Guid.Empty || created < 0 || lastPlayed < 0 || gamesFinished < 0 || bestScore < 0 || titleChanged < 0
+            || (!string.IsNullOrEmpty(host) && !IsPlayerKey(host)))
         {
             throw new ArgumentException("Invalid group.");
         }
@@ -304,6 +306,7 @@ public sealed class Group
         Title = CleanTitle(title);
         TitleChanged = titleChanged;
         History = GameHistory.Order(historyList);
+        Host = host ?? string.Empty;
     }
 
     public Guid Id { get; }
@@ -338,9 +341,16 @@ public sealed class Group
     /// <summary>The group's last games (finished or abandoned), the most recent last; see <see cref="GameHistory"/>.</summary>
     public IReadOnlyList<GameRecord> History { get; }
 
-    /// <summary>A new group, starting from the given progress (the game's new-player state).</summary>
-    public static Group New(Guid id, long now, GroupProgress progress, string? title = null) =>
-        new Group(id, now, now, Array.Empty<GroupMember>(), progress, null, Array.Empty<Guid>(), 0, 0, title);
+    /// <summary>
+    /// The player whose save game this is: who founded it. Only they open a table with it; the others sit down at that
+    /// table (a game always goes out from its host). Empty for groups saved before hosts were noted: the first player
+    /// who opens one becomes its host (<see cref="HostedBy"/>). Copies of guests never change it.
+    /// </summary>
+    public string Host { get; }
+
+    /// <summary>A new group, starting from the given progress (the game's new-player state), with its founder as host.</summary>
+    public static Group New(Guid id, long now, GroupProgress progress, string? title = null, string? host = null) =>
+        new Group(id, now, now, Array.Empty<GroupMember>(), progress, null, Array.Empty<Guid>(), 0, 0, title, null, 0, host);
 
     /// <summary>A group name as it may be stored and shown: like a player name, but empty when nothing usable is left.</summary>
     public static string CleanTitle(string? title) => PlayerName.Clean(title);
@@ -354,6 +364,27 @@ public sealed class Group
 
     /// <summary>True for a player a host has removed from the group.</summary>
     public bool IsRemoved(string? key) => key != null && Members.Any(m => m.Key == key && m.Removed);
+
+    /// <summary>
+    /// True for the player who may open a table with this group: its host, or anyone who was not removed while it has
+    /// none yet (a group saved before hosts were noted).
+    /// </summary>
+    public bool MayHost(string? key) => IsPlayerKey(key) && !IsRemoved(key) && (Host.Length == 0 || Host == key);
+
+    /// <summary>The group with <paramref name="key"/> as its host if it has none yet (it is opened for the first time since).</summary>
+    public Group HostedBy(string key)
+    {
+        if (!IsPlayerKey(key))
+        {
+            throw new ArgumentException("Invalid player.", nameof(key));
+        }
+
+        return Host.Length > 0 ? this : WithHost(key);
+    }
+
+    /// <summary>The same group with the given host (empty: none noted); for the host's desk, which keeps its own.</summary>
+    internal Group WithHost(string host) =>
+        new Group(Id, Created, LastPlayed, Members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, host);
 
     /// <summary>The members who may sit down; the removed ones are left out.</summary>
     public IReadOnlyList<GroupMember> ActiveMembers => Members.Where(m => !m.Removed).ToList();
@@ -389,7 +420,7 @@ public sealed class Group
         var revision = Members.Count > 0 ? Members.Max(m => m.Revision) + 1 : 1;
         var entry = new GroupMember(key, known?.Name ?? name, known?.LastPlayed ?? 0, removed, revision);
         var members = Members.Where(m => m.Key != key).Append(entry);
-        return new Group(Id, Created, LastPlayed, members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged);
+        return new Group(Id, Created, LastPlayed, members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
     }
 
     /// <summary>What the group is called: its title, or else the members' names (<see cref="MemberNames"/>).</summary>
@@ -408,7 +439,7 @@ public sealed class Group
     {
         var merged = MergeMembers(Members, players ?? throw new ArgumentNullException(nameof(players)));
         var lastPlayed = merged.Count > 0 ? Math.Max(LastPlayed, merged.Max(m => m.LastPlayed)) : LastPlayed;
-        return new Group(Id, Created, lastPlayed, merged, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged);
+        return new Group(Id, Created, lastPlayed, merged, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
     }
 
     /// <summary>A game begins: it becomes the open game (an open game with another id is dropped).</summary>
@@ -428,7 +459,7 @@ public sealed class Group
         if (Open != null && Open.Id == gameId)
         {
             // Continued: the saved placements stay until the game has gone past them (RecordMoves).
-            return new Group(Id, Created, Math.Max(LastPlayed, now), Members, Progress, Open.WithStart(unlocks, started ?? Open.Started), Closed, GamesFinished, BestScore, Title, History, TitleChanged);
+            return new Group(Id, Created, Math.Max(LastPlayed, now), Members, Progress, Open.WithStart(unlocks, started ?? Open.Started), Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
         }
 
         // An open game with another id is abandoned: it goes into the history as far as it got.
@@ -437,7 +468,7 @@ public sealed class Group
         closed.Remove(gameId);
         var open = new OpenGame(gameId, seed, startProgress, started ?? now, Math.Max(now, started ?? now), Array.Empty<PlacementRecord>(), null, unlocks, settings);
         return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, startProgress), open, closed, GamesFinished, BestScore, Title,
-            history.Where(r => r.Id != gameId), TitleChanged);
+            history.Where(r => r.Id != gameId), TitleChanged, Host);
     }
 
     /// <summary>The game goes on: its placements so far and the progress reached with them.</summary>
@@ -458,7 +489,7 @@ public sealed class Group
         var open = Open.HasMoves && moves.Count < Open.Length && IsStartOf(moves, Open.Moves)
             ? Open
             : Open.WithMoves(moves, placers, now);
-        return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), open, Closed, GamesFinished, BestScore, Title, History, TitleChanged);
+        return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
     }
 
     /// <summary>The open game reached its end: it is closed and goes into the history.</summary>
@@ -470,7 +501,7 @@ public sealed class Group
             ? GameHistory.Add(History, Open.Record(GameEnding.Finished, score, now, reached ?? throw new ArgumentNullException(nameof(reached)), players))
             : History;
         return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), null, closed,
-            GamesFinished + 1, Math.Max(BestScore, Math.Max(0, score)), Title, history, TitleChanged);
+            GamesFinished + 1, Math.Max(BestScore, Math.Max(0, score)), Title, history, TitleChanged, Host);
     }
 
     /// <summary>The players chose a new game instead of the open one; what it unlocked stays.</summary>
@@ -481,7 +512,7 @@ public sealed class Group
             return this;
         }
 
-        return new Group(Id, Created, LastPlayed, Members, Progress, null, AddClosed(Closed, Open.Id), GamesFinished, BestScore, Title, Abandon(Open), TitleChanged);
+        return new Group(Id, Created, LastPlayed, Members, Progress, null, AddClosed(Closed, Open.Id), GamesFinished, BestScore, Title, Abandon(Open), TitleChanged, Host);
     }
 
     /// <summary>The same group without the placements of its open game: what the host shows the others in the lobby.</summary>
@@ -495,7 +526,7 @@ public sealed class Group
         }
 
         return new Group(Id, Created, LastPlayed, Members, Progress, Open, Closed, GamesFinished, BestScore, clean, History,
-            Math.Max(Math.Max(0L, now), TitleChanged + 1));
+            Math.Max(Math.Max(0L, now), TitleChanged + 1), Host);
     }
 
     /// <summary>
@@ -517,11 +548,11 @@ public sealed class Group
         return (first.Title.Length > 0 ? first.Title : second.Title, first.TitleChanged);
     }
 
-    public Group Summary() => new Group(Id, Created, LastPlayed, Members, Progress, Open?.Summary(), Closed, GamesFinished, BestScore, Title, History, TitleChanged);
+    public Group Summary() => new Group(Id, Created, LastPlayed, Members, Progress, Open?.Summary(), Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
 
     /// <summary>
     /// Merges two full copies of the same group: members and finished games of both, per entry the
-    /// higher progress, the better statistics. Of two open games the longer one (same game) or the
+    /// higher progress, the better statistics, the first copy's host (the second's if the first has none). Of two open games the longer one (same game) or the
     /// more recent one (different games) stays; the other counts as dropped, so merges settle.
     /// Games either copy has finished or dropped never come back.
     /// </summary>
@@ -589,12 +620,14 @@ public sealed class Group
             Math.Max(mine.BestScore, theirs.BestScore),
             title.Title,
             history,
-            title.Changed);
+            title.Changed,
+            // A copy's host stays; one that has none yet takes the other's. A host's own desk keeps its own (TakeCopy).
+            mine.Host.Length > 0 ? mine.Host : theirs.Host);
     }
 
     /// <summary>
     /// What the host told everyone at the start of a game, taken into this player's copy: members,
-    /// progress, finished games and statistics. The open game is set up separately; an open game
+    /// progress, finished games, statistics and whose save game it is. The open game is set up separately; an open game
     /// the host knows as finished is dropped here.
     /// </summary>
     public Group TakeOver(Group header)
@@ -630,7 +663,8 @@ public sealed class Group
             Math.Max(BestScore, header.BestScore),
             title.Title,
             history,
-            title.Changed);
+            title.Changed,
+            header.Host.Length > 0 ? header.Host : Host);
     }
 
     /// <summary>

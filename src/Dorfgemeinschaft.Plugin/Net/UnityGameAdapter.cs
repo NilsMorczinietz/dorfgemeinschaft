@@ -456,6 +456,23 @@ internal sealed class UnityGameAdapter : IGameAdapter
     }
 
     /// <summary>
+    /// Takes the preview tile off the board, the way the game does when the mouse leaves the free
+    /// spots (<c>TileSlotPreviewer</c> calls the same): for a mirrored tile the player on turn no
+    /// longer holds, and for bots letting go of theirs. Only display: the board is not changed.
+    /// False if no tile was shown.
+    /// </summary>
+    public bool TakeTileOffBoard()
+    {
+        if (!gameReady || placer == null || placer.CurrentTile == null || IsHurrying || !placer.CurrentTile.gameObject.activeSelf)
+        {
+            return false;
+        }
+
+        placer.ShowPreviewTileAt(null);
+        return true;
+    }
+
+    /// <summary>
     /// What lies under a point of the screen: a free slot (with its grid position), a placed tile,
     /// or nothing of the board. The game's own grid conversion, on the board's ground plane.
     /// </summary>

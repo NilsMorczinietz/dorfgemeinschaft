@@ -94,10 +94,10 @@ public static class GroupCodec
     /// Version 2 added the group's title, version 3 who placed each placement of the open game,
     /// version 4 when the open game's unlocks take effect, version 5 the open game's settings and
     /// the group's history, version 6 which members a host removed, version 7 when the group was last
-    /// renamed; older files are still read (no title, nobody known, unlocks from the next game on as
-    /// they were played, Classic, no history, nobody removed, the founder's name).
+    /// renamed, version 8 the group's host; older files are still read (no title, nobody known, unlocks from the next
+    /// game on as they were played, Classic, no history, nobody removed, the founder's name, no host noted yet).
     /// </summary>
-    public const int FileVersion = 7;
+    public const int FileVersion = 8;
 
     /// <summary>Stands for "who placed it is not known" in the placer index of a placement.</summary>
     private const byte UnknownPlacer = byte.MaxValue;
@@ -145,7 +145,7 @@ public static class GroupCodec
         }
 
         return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2, withPlacers: version >= 3, withUnlocks: version >= 4, withHistory: version >= 5,
-            withMemberStates: version >= 6, withTitleChanged: version >= 7), out group);
+            withMemberStates: version >= 6, withTitleChanged: version >= 7, withHost: version >= 8), out group);
     }
 
     public static byte[] EncodeOffer(GroupOffer offer) => Document(w =>
@@ -523,6 +523,7 @@ public static class GroupCodec
         }
 
         w.WriteInt64(group.TitleChanged);
+        w.WriteString(group.Host);
     }
 
     private static void WriteRecord(PacketWriter w, GameRecord record)
@@ -581,8 +582,9 @@ public static class GroupCodec
     /// <param name="withHistory">False only for group files before version 5: Classic games, no history yet.</param>
     /// <param name="withMemberStates">False only for group files before version 6: nobody removed.</param>
     /// <param name="withTitleChanged">False only for group files before version 7: the founder's name.</param>
+    /// <param name="withHost">False only for group files before version 8: no host noted yet.</param>
     private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true, bool withPlacers = true, bool withUnlocks = true, bool withHistory = true,
-        bool withMemberStates = true, bool withTitleChanged = true)
+        bool withMemberStates = true, bool withTitleChanged = true, bool withHost = true)
     {
         if (!TryReadGuid(r, out var id) || !r.TryReadInt64(out var created) || !r.TryReadInt64(out var lastPlayed)
             || ReadMembers(r, withMemberStates) is not { } members || ReadProgress(r) is not { } progress || !r.TryReadBool(out var hasOpen))
@@ -711,6 +713,13 @@ public static class GroupCodec
             return null;
         }
 
-        return new Group(id, created, lastPlayed, members, progress, open, closed, finished, best, title, history, titleChanged);
+        // Empty (none noted yet) or a player key, nothing else.
+        var host = string.Empty;
+        if (withHost && (!r.TryReadString(out host) || (host.Length > 0 && !Group.IsPlayerKey(host))))
+        {
+            return null;
+        }
+
+        return new Group(id, created, lastPlayed, members, progress, open, closed, finished, best, title, history, titleChanged, host);
     }
 }
