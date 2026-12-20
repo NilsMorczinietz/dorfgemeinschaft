@@ -5,6 +5,23 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
+### Changed
+- A save game always goes out from its host: only the player who created it opens a table with it, and the others
+  join while it is open. Their card names the host, and a click explains it. Save games from earlier versions belong
+  to whoever opens one first.
+- Network protocol 13 and save game files version 8 (older files are still read).
+
+### Fixed
+- When the player on turn tries a few spots and then moves the mouse away from the board, the others no longer keep
+  seeing the tile at the last spot tried, as if it were placed there: it leaves their board too.
+- After the host ends a game for everyone (or the connection to the host is lost), the other players can no longer go
+  on playing the shared board alone. It is locked, the multiplayer screen opens with what happened, and the player's
+  own game comes back behind it. The save game goes on only when its host opens it again.
+- A player's ping no longer shows a second name tag on the spot where their tile or pointer already shows one: the red
+  tag stands in for the white one while the ping lasts, and pinging the same spot again starts the ping over.
+
 ## [0.4.0] - 2026-12-20
 
 ### Changed
@@ -133,7 +150,8 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
 
-[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.0
 [0.4.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.4.0
 [0.3.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.3.0
 [0.2.1]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.2.1

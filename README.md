@@ -29,7 +29,7 @@
 </p>
 
 > [!NOTE]
-> **Preview.** Version 0.4.0 is a public preview, built for Dorfromantik 1.2.3.3 on Windows. Games between
+> **Preview.** Version 0.5.0 is a public preview, built for Dorfromantik 1.2.3.3 on Windows. Games between
 > several instances are tested automatically on every change; a full game between two Steam accounts is the last check
 > still open, so please [report](https://github.com/NilsMorczinietz/dorfgemeinschaft/issues/new/choose) anything odd.
 
