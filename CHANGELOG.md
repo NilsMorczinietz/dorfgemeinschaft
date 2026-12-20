@@ -5,6 +5,39 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
+### Changed
+- Groups are now called save games, like the game's own save cards, and the multiplayer screen is clearer: the table
+  shows who sits at it and the free places as empty rows, and "Close" closes it; the tabs stay in place on every
+  page and lead back to the table. More save games than fit on the screen are paged instead of switched in the lobby.
+- At the table the title names the chosen mode, as on the game's own save game pages; the save game's name stands
+  below it.
+- "Multiplayer" is the last entry of the start screen's menu on the left again (instead of a tab at the right edge);
+  the menu's entries stand centred between the logo and the icon row.
+- Players and history are tabs with an icon at the right of the mode tabs, so the table needs one row of
+  buttons less. Notes (why a table could not be opened or joined) stand at the top of the save games, and the start
+  screen's entry on the left no longer stays lit beside the multiplayer screen. With mouse and keyboard no button is
+  preselected (it looked pointed at); the rewards screen, opened from the history, leads back to the multiplayer screen.
+- Shared games are kept apart from your own: they are no longer saved as games of your own (and no longer take the
+  place of your own game of the same mode), and when a shared game is over or left, your own game comes back behind
+  the menu.
+- Starting, continuing and catching up are much faster: a game is set up in about 2.5 seconds instead of 6.5, and the
+  tiles of a continued game are put down one per frame for everyone, not at the pace of a turn: without sounds and
+  effects, and without the game's frame cap meanwhile, so it is as quick as the computer draws.
+- A quest tile always starts its next quest before the next tile is placed, at any pace, so fast players and continued
+  games come out the same for everyone.
+
+### Added
+- Players page: everyone of a save game, at the table or away. The host removes a player (also during a game: whoever
+  sits at the table has to leave at once). A removed player is no longer listed and cannot sit down at that save game
+  any more, not even as the host's Steam friend; their own card says so.
+- A game can begin with the host alone. Friends can join a running game on a seat of their own while the table has
+  room (up to four), not only on the seat of someone who left; they catch up and play along.
+- Deleting a save game says that only your copy is deleted.
+- The host renames the save game by clicking its name at the table; every player's copy takes the newest name.
+- Network protocol 12 and save game files version 7 (older files are still read).
+
 ## [0.3.0] - 2026-12-20
 
 ### Added
@@ -100,7 +133,8 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
 
-[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.4.0
 [0.3.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.3.0
 [0.2.1]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.2.1
 [0.2.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.2.0
