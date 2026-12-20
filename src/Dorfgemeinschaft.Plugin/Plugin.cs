@@ -92,12 +92,6 @@ public sealed class Plugin : BaseUnityPlugin
             "Development check: start in multiplayer mode, wait for the update check and install a newer release with "
             + "the screen's button; report to BepInEx/Dorfgemeinschaft/update-selftest-result.txt and close the game.").Value;
 
-        var menuGallery = Config.Bind(
-            "Debug", "MenuGallery", false,
-            "Development tool: start in multiplayer mode, show every state of the multiplayer screen with made-up "
-            + "tables (nothing is hosted or joined), save a picture of each to BepInEx/Dorfgemeinschaft/gallery/ and "
-            + "close the game.").Value;
-
         Localizer.Setting = Config.Bind(
             "Interface", "Language", LanguageSetting.Auto,
             "Language of the mod's own texts. Auto follows the game: German when the game is set to German, otherwise English.").Value;
@@ -123,9 +117,8 @@ public sealed class Plugin : BaseUnityPlugin
         steamProbe &= !netGame && !runAutopilot;
         lobbySelfTest &= !netGame && !runAutopilot && !steamProbe;
         updateSelfTest &= !netGame && !runAutopilot && !steamProbe && !lobbySelfTest;
-        menuGallery &= !netGame && !runAutopilot && !steamProbe && !lobbySelfTest && !updateSelfTest;
-        dumpUi &= !netGame && !runAutopilot && !steamProbe && !lobbySelfTest && !updateSelfTest && !menuGallery;
-        var multiplayer = (launch.Multiplayer || multiplayerSetting || lobbySelfTest || updateSelfTest || menuGallery)
+        dumpUi &= !netGame && !runAutopilot && !steamProbe && !lobbySelfTest && !updateSelfTest;
+        var multiplayer = (launch.Multiplayer || multiplayerSetting || lobbySelfTest || updateSelfTest)
             && !netGame && !runAutopilot && !steamProbe && !dumpUi;
 
         // Automatic and network games are real games, so they must never run on the player's own profile.
@@ -144,7 +137,7 @@ public sealed class Plugin : BaseUnityPlugin
         }
         else if (multiplayer)
         {
-            StartMultiplayer(launch, sandboxActive, lobbySelfTest, (checkForUpdates || updateSelfTest) && !menuGallery, updateSource, updateSelfTest, menuGallery);
+            StartMultiplayer(launch, sandboxActive, lobbySelfTest, checkForUpdates || updateSelfTest, updateSource, updateSelfTest);
         }
         else if (runAutopilot)
         {
@@ -292,7 +285,7 @@ public sealed class Plugin : BaseUnityPlugin
         var setup = new NetGameSetup(isHost, options.Name, $"{options.Role} '{options.Name}' on 127.0.0.1:{port}",
             () => isHost ? TcpTransport.Listen(port) : TcpTransport.Connect(port))
         {
-            MaxPlayers = options.Players,
+            // Four seats as at a Steam table; the host starts once this many are there (one: alone, others join later).
             AutoStartPlayers = options.Players,
             Seed = options.Seed,
             Moves = options.Moves,
@@ -314,7 +307,7 @@ public sealed class Plugin : BaseUnityPlugin
     }
 
     private void StartMultiplayer(
-        LaunchOptions options, bool sandboxActive, bool selfTest, bool checkForUpdates, string updateSource, bool updateSelfTest, bool menuGallery)
+        LaunchOptions options, bool sandboxActive, bool selfTest, bool checkForUpdates, string updateSource, bool updateSelfTest)
     {
         if (!sandboxActive || recorder == null)
         {
@@ -343,11 +336,11 @@ public sealed class Plugin : BaseUnityPlugin
         }
         else
         {
-            Log.LogInfo(menuGallery ? "Updates: no check for the menu gallery." : "Updates: check switched off ([Updates] Check = false).");
+            Log.LogInfo("Updates: check switched off ([Updates] Check = false).");
         }
 
         TurnDisplay.Launch();
-        var lobby = SteamLobby.Launch(recorder, options.JoinLobby, selfTestResult, menuGallery ? Path.Combine(DataDirectory, "gallery") : null);
+        var lobby = SteamLobby.Launch(recorder, options.JoinLobby, selfTestResult);
         if (updateSelfTest)
         {
             UpdateSelfTest.Launch(lobby.Menu, Path.Combine(DataDirectory, UpdateSelfTest.ResultFileName));
@@ -378,6 +371,8 @@ public sealed class Plugin : BaseUnityPlugin
             harmony.CreateClassProcessor(typeof(NetPatches)).Patch();
             harmony.CreateClassProcessor(typeof(TurnLockPatches)).Patch();
             harmony.CreateClassProcessor(typeof(SharedGamePatches)).Patch();
+            harmony.CreateClassProcessor(typeof(SharedBoard.Patches)).Patch();
+            harmony.CreateClassProcessor(typeof(QuestAdvancePatch)).Patch();
         });
 
     private static bool FreezeProgress()

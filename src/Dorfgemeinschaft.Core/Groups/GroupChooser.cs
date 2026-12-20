@@ -20,7 +20,7 @@ public static class GroupChooser
 
         var keys = new HashSet<string>(present ?? throw new ArgumentNullException(nameof(present)), StringComparer.Ordinal);
         return groups
-            .OrderByDescending(g => g.Members.Count(m => keys.Contains(m.Key)))
+            .OrderByDescending(g => g.ActiveMembers.Count(m => keys.Contains(m.Key)))
             .ThenByDescending(g => g.LastPlayed)
             .ThenBy(g => g.Id)
             .ToList();
@@ -40,6 +40,6 @@ public static class GroupChooser
             return ranked.OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Id).FirstOrDefault();
         }
 
-        return ranked.FirstOrDefault(g => g.Members.Any(m => others.Contains(m.Key)));
+        return ranked.FirstOrDefault(g => g.ActiveMembers.Any(m => others.Contains(m.Key)));
     }
 }

@@ -57,13 +57,14 @@ PLAY
 ----
 Host:
 1. Start Dorfromantik from Steam (or with "Dorfromantik - Multiplayer").
-2. In the main menu, choose "Multiplayer" at the right edge.
-3. Click a group (or found a new one with "+"), then "Invite friends"
+2. In the main menu, choose "Multiplayer" on the left.
+3. Click a save game (or create one with "+"), then "Invite friends"
    (Steam overlay) and pick your friends.
 4. Pick the mode with the tabs at the top: Classic, Quick, Hard or Custom
    (with the game's twelve rule sliders). Everyone sees the choice at once;
    an open game keeps its mode.
-5. When everyone is there: "Start game" (or "Continue" / "New game").
+5. "Start game" (or "Continue" / "New game"), also alone: friends can still
+   join while the game runs, until four sit at the table.
 
 Invited players:
 - Accept the invitation in Steam while the game is closed; it then starts in
@@ -80,19 +81,23 @@ In the game:
 - Placed is placed: there is no undo in multiplayer.
 - Whoever loses the connection can be invited again and catches up.
 
-Groups:
-Every circle of friends is a group with its own progress. The multiplayer
-screen shows the groups as cards: "+" founds a new one (with a name), a click
-on a card opens a game with it. The card shows the board of the last game.
-What you unlock together takes effect at once, in the same game, as in a game
-of your own, for everyone in the group. An open game can be continued on
-another evening, even if someone is missing or new. In the lobby, "Unlocks"
-(or the "Rewards" screen) shows the chosen group's progress, "History" every
-game of the group with its mode, points and each player's share.
+Save games:
+Every shared landscape belongs to a save game, as in the single-player game.
+A save game keeps its players (any number; up to four play at a time), its
+unlocks, the open game and the history of its games. The multiplayer screen
+shows the save games as cards: "+" creates a new one (with a name), a click on
+a card opens its table. What you unlock takes effect at once, in the same
+game, as in a game of your own. An open game can be continued on another
+evening, even if someone is missing or new.
 
-Members of a group need no invitation: when a card says "Open at ...", one
-click sits you down. Only the group's members and the host's Steam friends
-are let in.
+At the table, the two tabs at the top right open "Players" (everyone of the
+save game) and "History" (every game with its mode, points and each player's
+share). The host can remove a player there (whoever sits at the table has to
+leave at once); a removed player cannot join that save game any more.
+
+Players of a save game need no invitation: when its card says "Open at ...",
+one click sits you down. Only the save game's players and the host's Steam
+friends are let in, never someone who was removed.
 
 The game begins only when the host starts it. Until then the board says so; to
 play alone, leave the lobby first.
@@ -108,7 +113,7 @@ All players need the same version. When a new one is out, the multiplayer
 screen says so; "Update now" downloads it, checks it (the project's signature
 and the checksum), installs it and restarts the game. Until then no game can be
 hosted or joined. By hand: extract the new version and run its "Install.cmd".
-Groups are kept.
+Save games are kept.
 
 For this, the mod asks GitHub for the newest version in multiplayer mode (two
 small text files). To switch it off: Check = false under [Updates] in
@@ -119,7 +124,7 @@ UNINSTALL
 ---------
 Double-click "Uninstall.cmd" and choose "Uninstall". The mod, the shortcuts and
 the launch option in Steam are removed; BepInEx too, if this installer set it
-up and no other mod uses it. Group progress is saved to
+up and no other mod uses it. Multiplayer save games are saved to
 %LOCALAPPDATA%\Dorfgemeinschaft\saved-groups and restored by the next
 installation.
 

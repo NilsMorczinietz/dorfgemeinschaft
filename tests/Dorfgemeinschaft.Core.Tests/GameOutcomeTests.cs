@@ -32,11 +32,20 @@ public sealed class GameOutcomeTests
 
         Assert.True(outcome.GameSaved);
         Assert.Equal(
-            "Der Host hat das Spiel beendet. Die Partie ist gespeichert und kann mit dieser Gruppe fortgesetzt werden.",
+            "Der Host hat das Spiel beendet. Die Partie ist gespeichert und kann in diesem Spielstand fortgesetzt werden.",
             outcome.Describe(UiLanguage.German));
 
         // A finished game is not saved for later; the note would be wrong.
         Assert.Equal("3 tiles placed, 9 points together.", GameOutcome.GameOver(3, 9).WithSavedGame().Describe(UiLanguage.English));
+    }
+
+    [Fact]
+    public void TheHeadlineForTheBoardLeavesTheSavedGameNoteOut()
+    {
+        var outcome = GameOutcome.Of(OutcomeKind.Left).WithSavedGame();
+
+        Assert.Equal("Du hast das Spiel verlassen.", outcome.Headline(UiLanguage.German));
+        Assert.StartsWith(outcome.Headline(UiLanguage.German) + " ", outcome.Describe(UiLanguage.German), StringComparison.Ordinal);
     }
 
     [Fact]

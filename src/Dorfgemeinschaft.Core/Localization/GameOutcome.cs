@@ -94,6 +94,9 @@ public readonly struct GameOutcome
             ? What(language) + " " + UiStrings.Get(language, UiText.OutcomeGameSaved)
             : What(language);
 
+    /// <summary>Only what happened, in one short sentence (no note on the saved game): for the line on the board.</summary>
+    public string Headline(UiLanguage language) => What(language);
+
     private string What(UiLanguage language) => Kind switch
     {
         OutcomeKind.None => string.Empty,
@@ -117,6 +120,7 @@ public readonly struct GameOutcome
         RejectReason.GameContentMismatch => UiStrings.Get(language, UiText.RejectContent),
         RejectReason.GameKeepsDiverging => UiStrings.Get(language, UiText.OutcomeKeptDrifting),
         RejectReason.NotInvited => UiStrings.Get(language, UiText.RejectNotInvited),
+        RejectReason.Removed => UiStrings.Get(language, UiText.RejectRemoved),
         _ => UiStrings.Format(language, UiText.OutcomeFailed, reason.ToString()),
     };
 }

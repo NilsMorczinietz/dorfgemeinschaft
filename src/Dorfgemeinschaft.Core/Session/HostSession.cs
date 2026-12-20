@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Protocol;
@@ -116,11 +117,11 @@ public sealed class HostSession
     public HostState State { get; private set; } = HostState.Lobby;
 
     /// <summary>
-    /// Who may sit down at the table, by player key (the group's members and the host's friends);
-    /// null admits everyone (direct games, tests). Whoever already had a seat here may always come back.
-    /// Asked for every hello, so it may change while the table is open.
+    /// Who may sit down at the table, by player key (the group's members and the host's friends, not who a host
+    /// removed); null admits everyone (direct games, tests). Whoever already had a seat here may come back, unless
+    /// they were removed. Asked for every hello, so it may change while the table is open.
     /// </summary>
-    public Func<string, bool>? Admits { get; set; }
+    public Func<string, Admission>? Admits { get; set; }
 
     /// <summary>Players still connected, including the host and anyone catching up.</summary>
     public int PlayerCount
@@ -384,16 +385,26 @@ public sealed class HostSession
         var group = start.Group.WithMembers(members);
         start = start.WithGroup(group);
         startDocument = GroupCodec.EncodeStart(start);
-        var parts = DocumentAssembler.Split(DocumentKind.GroupMembers, GroupCodec.EncodeMembers(group.Members));
         foreach (var player in players)
         {
             if (player.Active && player.Synced && player.Index != LocalPlayer)
             {
-                foreach (var part in parts)
-                {
-                    transport.Send(player.Peer, MessageCodec.Encode(part));
-                }
+                SendMembers(player);
             }
+        }
+    }
+
+    /// <summary>The group's members as the host knows them now (whoever was catching up missed the changes meanwhile).</summary>
+    private void SendMembers(Player player)
+    {
+        if (start == null)
+        {
+            return;
+        }
+
+        foreach (var part in DocumentAssembler.Split(DocumentKind.GroupMembers, GroupCodec.EncodeMembers(start.Group.Members)))
+        {
+            transport.Send(player.Peer, MessageCodec.Encode(part));
         }
     }
 
@@ -502,11 +513,15 @@ public sealed class HostSession
             TryBegin();
         }
 
-        if (State == HostState.Playing && pending == null && toRestore.Count > 0 && game.TryGetCurrentTile(out var nextSeed))
+        // As many saved placements as the game offers tiles for (it limits them per frame).
+        var restored = false;
+        while (State == HostState.Playing && pending == null && toRestore.Count > 0 && game.TryGetCurrentTile(out var nextSeed))
         {
             RestoreNext(nextSeed);
+            restored = true;
         }
-        else if (State == HostState.Playing && pending != null && game.TryGetCurrentTile(out var tileSeed))
+
+        if (!restored && State == HostState.Playing && pending != null && game.TryGetCurrentTile(out var tileSeed))
         {
             Resolve(pending, tileSeed);
         }
@@ -544,7 +559,8 @@ public sealed class HostSession
         toRestore.Clear();
         toRestorePlacers.Clear();
         log("Restoring stopped at saved placement " + Int(RestoredMoves) + " (" + (placed.HasValue ? "different outcome" : "not possible")
-            + "); the game goes on from here, " + Int(RestoreSkipped) + " saved placements dropped.");
+            + "); the game goes on from here, " + Int(RestoreSkipped) + " saved placements dropped. Saved: "
+            + RecordingFormat.FormatPlacement(saved) + (placed.HasValue ? "; placed: " + RecordingFormat.FormatPlacement(placed.Value) : string.Empty));
     }
 
     private void OnPacket(int peer, byte[]? packet, long now)
@@ -726,9 +742,9 @@ public sealed class HostSession
         {
             reject = new RejectMessage(RejectReason.GameVersionMismatch, identity.GameVersion);
         }
-        else if (!MayJoin(KeyFor(peer, PlayerName.Sanitize(hello.PlayerName))))
+        else if (MayJoin(KeyFor(peer, PlayerName.Sanitize(hello.PlayerName))) is var admission && admission != Admission.Admitted)
         {
-            reject = new RejectMessage(RejectReason.NotInvited, string.Empty);
+            reject = new RejectMessage(admission == Admission.Removed ? RejectReason.Removed : RejectReason.NotInvited, string.Empty);
         }
         else if (State == HostState.Lobby)
         {
@@ -739,8 +755,11 @@ public sealed class HostSession
         }
         else
         {
-            // A running game takes newcomers only on the seat of someone who left.
-            freeSeat = State == HostState.Playing && record.Count < MaxRecordedEvents ? FreeSeat(PlayerName.Sanitize(hello.PlayerName)) : null;
+            // A running game takes newcomers on the seat of someone who left, else on a new seat while the table has room
+            // (a game may begin with the host alone).
+            freeSeat = State == HostState.Playing && record.Count < MaxRecordedEvents
+                ? FreeSeat(PlayerName.Sanitize(hello.PlayerName)) ?? NewSeat(peer, PlayerName.Sanitize(hello.PlayerName), now)
+                : null;
             if (freeSeat == null)
             {
                 reject = new RejectMessage(RejectReason.GameAlreadyRunning, string.Empty);
@@ -776,23 +795,44 @@ public sealed class HostSession
         log("Player " + Int(player.Index) + " joined.");
     }
 
-    private bool MayJoin(string key)
+    private Admission MayJoin(string key)
     {
         if (Admits == null)
         {
-            return true;
+            return Admission.Admitted;
         }
 
-        foreach (var player in players)
+        var admission = Admits(key);
+        if (admission == Admission.NotInvited && players.Any(p => p.Key == key))
         {
-            if (player.Key == key)
-            {
-                return true;
-            }
+            // Whoever had a seat here comes back (a friend who became a member only with this game).
+            return Admission.Admitted;
         }
 
-        return Admits(key);
+        return admission;
     }
+
+    /// <summary>
+    /// Host: sends the player on this seat away from the table (the group has removed them): they are told why and
+    /// disconnected; in a running game their seat stays free like a player's who left. False for the host's own
+    /// seat and for a seat nobody sits on.
+    /// </summary>
+    public bool SendAway(int playerIndex)
+    {
+        var player = players.FirstOrDefault(p => p.Index == playerIndex);
+        if (player == null || player.Index == LocalPlayer || !player.Active || !playersByPeer.ContainsKey(player.Peer))
+        {
+            return false;
+        }
+
+        log("Player " + Int(player.Index) + " sent away: removed from the group.");
+        transport.Send(player.Peer, MessageCodec.Encode(new RejectMessage(RejectReason.Removed, string.Empty)));
+        Drop(player.Peer);
+        return true;
+    }
+
+    /// <summary>The seat of the player with this key at the table, if they sit there (null for the host's key and everyone else).</summary>
+    public int? SeatOf(string key) => players.FirstOrDefault(p => p.Key == key && p.Active && p.Index != LocalPlayer)?.Index;
 
     /// <summary>A seat left empty in the running game; the one this name sat on comes first.</summary>
     private Player? FreeSeat(string name)
@@ -814,6 +854,22 @@ public sealed class HostSession
         }
 
         return any;
+    }
+
+    /// <summary>A seat added to the running game, at the end of the turn order; null when the table is full.</summary>
+    private Player? NewSeat(int peer, string name, long now)
+    {
+        if (players.Count >= maxPlayers)
+        {
+            return null;
+        }
+
+        // Empty until taken (TakeSeat): it is announced to everyone with the newcomer catching up on it.
+        var seat = new Player(players.Count, peer, name, now);
+        seat.Leave();
+        players.Add(seat);
+        log("Player " + Int(seat.Index) + " gets a new seat in the running game.");
+        return seat;
     }
 
     /// <summary>Somebody joins the running game on an empty seat: they set up the game, then catch up.</summary>
@@ -881,6 +937,7 @@ public sealed class HostSession
         }
 
         player.FinishCatchingUp();
+        SendMembers(player);
         CatchUps++;
         RecordEvent(new SeatChangedMessage(player.Index, SeatStatus.Playing, CurrentPlayer, player.Name));
         log("Player " + Int(player.Index) + " was sent " + Int(events) + " events to catch up.");

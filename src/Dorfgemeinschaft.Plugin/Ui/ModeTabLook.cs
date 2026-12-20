@@ -8,7 +8,8 @@ namespace Dorfgemeinschaft.Plugin.Ui;
 /// <summary>
 /// What the game's mode tab (<c>UiTabIcon</c> with its <c>UiIconButton</c>) does, for the mod's
 /// copies of it over the lobby: the chosen tab is lighter, outlined and underlined; a tab under
-/// the pointer or the gamepad's selection lightens and shows the icon's highlight. Eased by hand
+/// the pointer or the gamepad's selection lightens and shows the icon's highlight in place of the
+/// icon at rest (crossfaded, as the game's <c>UiIconButton</c> does). Eased by hand
 /// every frame, so a tab the menu redraws away leaves nothing running behind.
 /// </summary>
 internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, ISelectHandler, IDeselectHandler
@@ -18,6 +19,7 @@ internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointe
 
     private Ui_BiomeAffected? background;
     private CanvasGroup? hoverIcon;
+    private CanvasGroup? restingIcon;
     private Action? hoverSound;
     private bool selected;
     private bool interactive;
@@ -26,9 +28,10 @@ internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointe
     private float shown;
     private UiColorModifier applied = UiColorModifier.None;
 
-    public void Initialize(Ui_BiomeAffected? biome, CanvasGroup? hover, bool isSelected, bool canChoose, Action? onHover)
+    public void Initialize(Ui_BiomeAffected? biome, CanvasGroup? resting, CanvasGroup? hover, bool isSelected, bool canChoose, Action? onHover)
     {
         background = biome;
+        restingIcon = resting;
         hoverIcon = hover;
         selected = isSelected;
         interactive = canChoose;
@@ -81,6 +84,12 @@ internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointe
         if (hoverIcon != null)
         {
             hoverIcon.alpha = shown;
+        }
+
+        // The highlight has cut-outs (a filled shape with its details left open): the icon at rest must not show through.
+        if (restingIcon != null)
+        {
+            restingIcon.alpha = 1f - shown;
         }
 
         // The game darkens its tabs and lightens the chosen one and the one pointed at.

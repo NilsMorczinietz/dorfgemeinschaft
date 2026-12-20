@@ -16,6 +16,10 @@ namespace Dorfgemeinschaft.Plugin.Patches;
 /// <item>Backs on the face-down tiles (<see cref="Ui.TileBacks"/>): a pattern instead of the meadow.</item>
 /// <item>No undo: taking back a turn is blocked (<see cref="NetPatches"/>), and its button is hidden
 /// (<see cref="UndoButton"/>).</item>
+/// <item>Quiet and plain while known placements are made again in a row (<see cref="UnityGameAdapter.Hurry"/>):
+/// no sounds, no score labels, no perfect-fit highlights, no wobbling neighbours, no quest effects. Dozens of
+/// tiles a second would be a clatter and a flicker, and each effect costs frame time, and frames are what the
+/// pace is counted in (one tile per frame). Score, quests and challenges are counted as always.</item>
 /// </list>
 /// </summary>
 [HarmonyPatch]
@@ -64,6 +68,43 @@ internal static class SharedGamePatches
         {
             targetState = TileState.stacked;
         }
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(AudioManager), nameof(AudioManager.PlaySoundAtPosition))]
+    private static bool BeforeSoundAtPosition() => !UnityGameAdapter.IsHurrying;
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(AudioManager), nameof(AudioManager.PlayGlobalSound))]
+    private static bool BeforeGlobalSound() => !UnityGameAdapter.IsHurrying;
+
+    /// <summary>The floating "+5": the score itself was already added by the caller.</summary>
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(ScoreAddedFX), nameof(ScoreAddedFX.Appear))]
+    private static bool BeforeScoreLabel(ScoreAddedFX __instance) => ShowOrDrop(__instance);
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(PerfectPlacementFx), nameof(PerfectPlacementFx.Play))]
+    private static bool BeforePerfectPlacementFx(PerfectPlacementFx __instance) => ShowOrDrop(__instance);
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(Tile), nameof(Tile.StartWobble))]
+    private static bool BeforeWobble() => !UnityGameAdapter.IsHurrying;
+
+    [HarmonyPrefix]
+    [HarmonyPatch(typeof(VfxManager), nameof(VfxManager.SpawnEffectAtPosition))]
+    private static bool BeforeEffect() => !UnityGameAdapter.IsHurrying;
+
+    /// <summary>Lets an effect object play, or removes it at once while hurrying (it destroys itself only when played).</summary>
+    private static bool ShowOrDrop(Component effect)
+    {
+        if (!UnityGameAdapter.IsHurrying)
+        {
+            return true;
+        }
+
+        Object.Destroy(effect.gameObject);
+        return false;
     }
 
     /// <summary>Face-down tiles of a shared stack show a back instead of their meadow.</summary>

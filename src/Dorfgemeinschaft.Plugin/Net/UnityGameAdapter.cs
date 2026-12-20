@@ -21,11 +21,27 @@ namespace Dorfgemeinschaft.Plugin.Net;
 /// </summary>
 internal sealed class UnityGameAdapter : IGameAdapter
 {
-    /// <summary>Time a freshly loaded scene gets before anything is asked of it.</summary>
-    private const float SceneSettleSeconds = 3f;
+    /// <summary>
+    /// Time a freshly loaded scene gets before anything is asked of it, after the game has finished
+    /// loading and dealt the first tile (checked first, see <see cref="SceneHasSettled"/>).
+    /// </summary>
+    private const float SceneSettleSeconds = 1f;
 
     /// <summary>Time a new tile is on offer before it may be placed, so every instance has finished the previous turn.</summary>
     private const float TileSettleSeconds = 0.3f;
+
+    /// <summary>
+    /// How much faster the game runs while placements are made again (<see cref="Hurry"/>): the game's own
+    /// pauses (reward tiles trickling onto the stack, a tile that fits nowhere being discarded, animations)
+    /// pass in a sixteenth of the time. Its logic does not depend on time, only its pacing.
+    /// </summary>
+    private const float HurryTimeScale = 16f;
+
+    /// <summary>Frame cap while hurrying: in effect none, as fast as the computer renders.</summary>
+    private const int HurryFrameRate = 1000;
+
+    /// <summary>The frame cap the game always sets (<c>SettingsRouter.SetVsyncLevel</c>).</summary>
+    private const int GameFrameRate = 90;
 
     private readonly GameRecorder recorder;
     private int? requestedSeed;
@@ -37,6 +53,15 @@ internal sealed class UnityGameAdapter : IGameAdapter
     private float sceneReadySince = -1f;
     private int offeredTileId;
     private float offeredTileSince;
+    private int offeredTileFrame;
+    private bool timeScaled;
+    private float startRequestedAt;
+    private float hurrySince;
+    private int hurrySinceFrame;
+    private int lastWaitFrame;
+    private readonly System.Diagnostics.Stopwatch placeWatch = new System.Diagnostics.Stopwatch();
+    private readonly Dictionary<string, int> hurryWaits = new Dictionary<string, int>();
+    private int hurriedPlacements;
     private TilePlacer? placer;
     private TileSlotPreviewer? previewer;
     private TileStack? tileStack;
@@ -45,6 +70,17 @@ internal sealed class UnityGameAdapter : IGameAdapter
 
     /// <summary>True while a placement confirmed by the session is being carried out (as opposed to local input).</summary>
     public static bool IsApplying { get; private set; }
+
+    /// <summary>True while known placements are made again in a row (see <see cref="Hurry"/>); sounds stay off meanwhile.</summary>
+    public static bool IsHurrying { get; private set; }
+
+    /// <summary>
+    /// Placements known in advance are being made again: a continued game is restored, or this player
+    /// catches up with the others. A tile is then placed as soon as the game offers it (one frame later)
+    /// instead of after <see cref="TileSettleSeconds"/>, and the game runs faster; nobody waits for a
+    /// turn in between. Set by the owner every frame.
+    /// </summary>
+    public bool Hurry { get; set; }
 
     /// <summary>Set when the game could not be started; the session cannot continue.</summary>
     public string? Failure { get; private set; }
@@ -66,6 +102,7 @@ internal sealed class UnityGameAdapter : IGameAdapter
         requestedStart = start;
         RotationCount.BySession = true;
         Starting?.Invoke(seed, settings, start);
+        startRequestedAt = Time.realtimeSinceStartup;
         startIssued = false;
         gameReady = false;
         sceneReadySince = -1f;
@@ -74,6 +111,7 @@ internal sealed class UnityGameAdapter : IGameAdapter
     /// <summary>Advances a requested game start; call once per frame.</summary>
     public void Tick()
     {
+        SetPace(Hurry && gameReady && Failure == null);
         if (gameReady && placer == null && Failure == null)
         {
             // Unity reports a destroyed object as null: the player started or loaded another game.
@@ -96,6 +134,7 @@ internal sealed class UnityGameAdapter : IGameAdapter
             GameModeSetup.Pending = null;
             Failure = GameModeSetup.Verify(requestedSettings);
             gameReady = Failure == null;
+            Plugin.Log.LogInfo($"Game set up in {Time.realtimeSinceStartup - startRequestedAt:0.0} s.");
             return;
         }
 
@@ -139,8 +178,60 @@ internal sealed class UnityGameAdapter : IGameAdapter
         sceneReadySince = -1f;
         startIssued = true;
         Plugin.Log.LogInfo($"Starting a game: {requestedSettings.Describe()} ({mode.name}).");
-        initiator.SetSelectedGameMode(mode);
-        initiator.NewGameInSelectedGameMode();
+        SharedBoard.Load(initiator, mode);
+    }
+
+    /// <summary>Back to the game's normal pace; when the shared game ends.</summary>
+    public void EndHurry()
+    {
+        Hurry = false;
+        SetPace(false);
+    }
+
+    private void SetPace(bool hurry)
+    {
+        IsHurrying = hurry;
+        if (hurry != timeScaled)
+        {
+            if (hurry)
+            {
+                hurrySince = Time.realtimeSinceStartup;
+                hurrySinceFrame = Time.frameCount;
+                hurriedPlacements = 0;
+                hurryWaits.Clear();
+                placeWatch.Reset();
+
+                // One tile per frame, so as many frames as the computer manages: the game caps them
+                // (90 a second, and vertical sync by its graphics setting); its values come back after.
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = HurryFrameRate;
+            }
+            else
+            {
+                RestoreFrameCap();
+                var seconds = Time.realtimeSinceStartup - hurrySince;
+                Plugin.Log.LogInfo($"Made {hurriedPlacements} known placements again in {seconds:0.0} s, "
+                    + $"{Time.frameCount - hurrySinceFrame} frames, {placeWatch.ElapsedMilliseconds} ms of them in the game's placing; waited for: "
+                    + (hurryWaits.Count == 0 ? "nothing" : string.Join(", ", hurryWaits.Select(w => $"{w.Key} {w.Value}"))) + ".");
+            }
+
+            // The game itself never changes the time scale, so 1 is its own value.
+            Time.timeScale = hurry ? HurryTimeScale : 1f;
+            timeScaled = hurry;
+        }
+    }
+
+    /// <summary>
+    /// The game's frame cap again, as <c>SettingsRouter.SetVsyncLevel</c> sets it (Unity in this game cannot
+    /// read the values back, so they are set from the player's graphics setting rather than remembered).
+    /// </summary>
+    private static void RestoreFrameCap()
+    {
+        var settings = Resources.FindObjectsOfTypeAll<SettingsRouter>().FirstOrDefault();
+        var levels = Constants.Settings.Graphics.VsyncCountByLevel;
+        var level = settings != null ? settings.VsyncLevel : -1;
+        QualitySettings.vSyncCount = levels != null && level >= 0 && level < levels.Length ? levels[level] : 1;
+        Application.targetFrameRate = GameFrameRate;
     }
 
     public bool TryGetGenerator(out int seed, out int increment, out int contentHash)
@@ -173,7 +264,7 @@ internal sealed class UnityGameAdapter : IGameAdapter
         // Placing in between would make the order of those draws depend on timing.
         if (tileStack.addingRemainingTiles || tileStack.remainingTilesToAdd > 0)
         {
-            return false;
+            return Wait("reward tiles");
         }
 
         var tile = placer.CurrentTile;
@@ -182,12 +273,32 @@ internal sealed class UnityGameAdapter : IGameAdapter
         {
             offeredTileId = tileId;
             offeredTileSince = Time.realtimeSinceStartup;
+            offeredTileFrame = Time.frameCount;
         }
 
+        // Hurrying, a tile follows one frame after it was dealt. Not sooner: the game deals the next tile
+        // within the placing call, but finishes setting it up in the next frame (Unity's Start), and a
+        // quest tile placed before that comes out differently. The sessions ask again right after each
+        // placement, so they notice the new tile in the frame it was dealt: one tile per frame.
+        var settled = Hurry
+            ? Time.frameCount > offeredTileFrame
+            : Time.realtimeSinceStartup - offeredTileSince >= TileSettleSeconds;
+
+        // A quest tile between two quests starts its next one first, on every computer (QuestAdvancePatch).
         // A tile that fits nowhere is not on offer: the game discards it by itself a moment later.
-        if (Time.realtimeSinceStartup - offeredTileSince < TileSettleSeconds || !AnySlotIsValid())
+        if (!settled)
         {
-            return false;
+            return Wait("next frame");
+        }
+
+        if (QuestAdvancePatch.Pending)
+        {
+            return Wait("next quest");
+        }
+
+        if (!AnySlotIsValid())
+        {
+            return Wait("discard");
         }
 
         tileSeed = tile.Seed;
@@ -231,12 +342,14 @@ internal sealed class UnityGameAdapter : IGameAdapter
 
         var before = recorder.LastPlayerPlacement;
         IsApplying = true;
+        placeWatch.Start();
         try
         {
             placer.PlaceCurrentTile(slot);
         }
         finally
         {
+            placeWatch.Stop();
             IsApplying = false;
         }
 
@@ -249,6 +362,11 @@ internal sealed class UnityGameAdapter : IGameAdapter
         }
 
         placement = after.Value;
+        if (IsHurrying)
+        {
+            hurriedPlacements++;
+        }
+
         return true;
     }
 
@@ -631,6 +749,18 @@ internal sealed class UnityGameAdapter : IGameAdapter
         }
 
         return Time.realtimeSinceStartup - sceneReadySince >= SceneSettleSeconds;
+    }
+
+    /// <summary>Counts, while hurrying, what a tile waited for (once per frame and reason); for the log.</summary>
+    private bool Wait(string reason)
+    {
+        if (IsHurrying && lastWaitFrame != Time.frameCount)
+        {
+            lastWaitFrame = Time.frameCount;
+            hurryWaits[reason] = hurryWaits.TryGetValue(reason, out var count) ? count + 1 : 1;
+        }
+
+        return false;
     }
 
     private bool AnySlotIsValid()

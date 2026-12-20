@@ -76,7 +76,7 @@ public class LaunchOptionsTests
     [InlineData("-dorf-net", "host", "-dorf-port", "70000")]
     [InlineData("-dorf-net", "host", "-dorf-port", "5000x")]
     [InlineData("-dorf-net", "host", "-dorf-port", " 5000")]
-    [InlineData("-dorf-net", "host", "-dorf-players", "1")]
+    [InlineData("-dorf-net", "host", "-dorf-players", "0")]
     [InlineData("-dorf-net", "host", "-dorf-players", "5")]
     [InlineData("-dorf-net", "host", "-dorf-seed", "-1")]
     [InlineData("-dorf-net", "host", "-dorf-seed", "99999999999")]
@@ -149,8 +149,16 @@ public class LaunchOptionsTests
     [InlineData("client", "crash@3")]
     [InlineData("client", "desync@+6")]
     [InlineData("host", "desync@6")]
+    [InlineData("client", "remove@6")]
     public void WrongFaultsAreErrors(string role, string value) =>
         Assert.False(LaunchOptions.TryParse(new[] { "-dorf-net", role, "-dorf-bot", "-dorf-fault", value }, out _, out _));
+
+    [Fact]
+    public void TheHostRemovesAPlayerOnPurpose()
+    {
+        Assert.True(LaunchOptions.TryParse(new[] { "-dorf-net", "host", "-dorf-bot", "-dorf-fault", "remove@6" }, out var options, out var error), error);
+        Assert.Equal((InjectedFault.Remove, 6), (options.Fault, options.FaultAt));
+    }
 
     [Fact]
     public void FaultsNeedAnUnattendedRun() =>

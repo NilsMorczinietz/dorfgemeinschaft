@@ -119,6 +119,25 @@ public partial class SessionTests
     }
 
     [Fact]
+    public void ANewcomerStillCatchingUpLearnsTheMembersAddedMeanwhile()
+    {
+        // The host begins the group's game alone; Dora sits down on a new seat while it runs.
+        var table = GroupTable();
+        table.Host.StartGame(500, GameSettings.Classic, StartOf(GroupTests.Sample(moves: 0)), null);
+        table.Pump(rounds: 30);
+        table.PlayTurn();
+        var dora = table.Join(delay: 3, identity: new SessionIdentity("0.1.0", "1.2.3.3", "Dora"));
+        table.Pump(rounds: 2);
+        Assert.True(dora.IsCatchingUp);
+
+        // The host takes her in as a member while she is still catching up: she gets the list once she is in.
+        table.Host.UpdateMembers(new[] { new GroupMember("name:Dora", "Dora", 2_000) });
+        table.Pump(rounds: 80);
+        Assert.False(dora.IsCatchingUp);
+        Assert.Contains(dora.Start!.Group.Members, m => m.Key == "name:Dora");
+    }
+
+    [Fact]
     public void AContinuedGameIsPlacedAgainBeforeAnyonesTurn()
     {
         var first = GroupTable("Anna");
@@ -133,6 +152,9 @@ public partial class SessionTests
         var saved = first.Host.Placements.ToList();
 
         var second = GroupTable("Ben", "Dora");
+
+        // A game that offers each next tile a frame later, so the restoring can be watched halfway.
+        second.HostGame.Delay = 1;
         second.Host.StartGame(500, GameSettings.Classic, StartOf(group, saved.Count), saved);
         second.Pump(rounds: 4);
         Assert.False(second.Host.IsLocalTurn);
@@ -149,6 +171,43 @@ public partial class SessionTests
         Assert.Equal(0, second.PlayTurn());
         Assert.Equal(1, second.PlayTurn());
         Assert.All(second.ClientGames, g => Assert.Equal(second.HostGame.Placed, g.Placed));
+        Assert.Equal(0, second.Host.DesyncReports);
+    }
+
+    [Fact]
+    public void AContinuedGameIsPlacedAgainAtOnceWhereTheGameOffersTheTiles()
+    {
+        var first = GroupTable("Anna");
+        var group = GroupTests.Sample(moves: 0);
+        first.Host.StartGame(500, GameSettings.Classic, StartOf(group), null);
+        first.Pump(rounds: 30);
+        for (var turn = 0; turn < 6; turn++)
+        {
+            first.PlayTurn();
+        }
+
+        var saved = first.Host.Placements.ToList();
+        var second = GroupTable("Ben", "Dora");
+
+        // Ben's game offers each tile a little later, so he falls behind the host.
+        second.ClientGames[0].Delay = 3;
+        second.Host.StartGame(500, GameSettings.Classic, StartOf(group, saved.Count), saved);
+        var rounds = 0;
+        while (second.Host.RestoredMoves == 0 && rounds++ < 40)
+        {
+            second.Pump(rounds: 1);
+        }
+
+        // All six in the same round: the game (here: without delay) decides how many fit.
+        Assert.Equal(6, second.Host.RestoredMoves);
+        Assert.False(second.Host.IsRestoring);
+
+        // Ben sees that he is behind (his game then hurries); Dora's game kept up.
+        Assert.True(second.Clients[0].QueuedPlacements > 1);
+        Assert.Equal(0, second.Clients[1].QueuedPlacements);
+        second.Pump(rounds: 40);
+        Assert.Equal(0, second.Clients[0].QueuedPlacements);
+        Assert.All(second.Clients, c => Assert.Equal(6, c.PlacementsApplied));
         Assert.Equal(0, second.Host.DesyncReports);
     }
 

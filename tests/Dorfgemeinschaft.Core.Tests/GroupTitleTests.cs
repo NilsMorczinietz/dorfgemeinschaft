@@ -117,9 +117,24 @@ public class GroupTitleTests
         return body.Take(rule).Concat(body.Skip(rule + 1)).ToArray();
     }
 
-    /// <summary>A group file of an older version around this body, with its own checksum.</summary>
+    /// <summary>
+    /// A group file of an older version around this body (of the current version, as the tests derive older bodies
+    /// from it), with its own checksum. Before version 7 the group had no time of its last renaming (its last eight
+    /// bytes), before version 6 members had no state: both are taken out of the body here.
+    /// </summary>
     internal static byte[] OldFile(int version, byte[] body)
     {
+        if (version < 7)
+        {
+            Assert.All(body.Skip(body.Length - 8), b => Assert.Equal(0, b));
+            body = body.Take(body.Length - 8).ToArray();
+        }
+
+        if (version < 6)
+        {
+            body = WithoutMemberStates(body);
+        }
+
         var old = new PacketWriter();
         foreach (var b in "DGRP")
         {
@@ -138,20 +153,55 @@ public class GroupTitleTests
         return old.ToArray();
     }
 
+    /// <summary>The body without what version 6 added to every member (removed, revision): the member list comes first, after the group's header.</summary>
+    internal static byte[] WithoutMemberStates(byte[] body)
+    {
+        var reader = new PacketReader(body);
+        var header = new PacketWriter();
+        Assert.True(reader.TryReadBytes(64, out var id));
+        Assert.True(reader.TryReadInt64(out var created));
+        Assert.True(reader.TryReadInt64(out var lastPlayed));
+        header.WriteBytes(id);
+        header.WriteInt64(created);
+        header.WriteInt64(lastPlayed);
+        Assert.True(reader.TryReadByte(out var count));
+        var at = header.ToArray().Length + 1;
+        var result = body.Take(at).ToList();
+        for (var i = 0; i < count; i++)
+        {
+            Assert.True(reader.TryReadString(out var key));
+            Assert.True(reader.TryReadString(out var name));
+            Assert.True(reader.TryReadInt64(out var played));
+            var member = new PacketWriter();
+            member.WriteString(key);
+            member.WriteString(name);
+            member.WriteInt64(played);
+            var length = member.ToArray().Length;
+            result.AddRange(body.Skip(at).Take(length));
+            Assert.True(reader.TryReadBool(out _));
+            Assert.True(reader.TryReadInt32(out _));
+            at += length + 5;
+        }
+
+        result.AddRange(body.Skip(at));
+        return result.ToArray();
+    }
+
     [Fact]
     public void ATitleThatIsNotCleanIsRefused()
     {
         var offer = GroupCodec.EncodeOffer(new GroupOffer(1, GroupPlan.NewGame, Titled(GroupTests.Sample(), "Abc").Summary()));
         Assert.True(GroupCodec.TryDecodeOffer(offer, out _));
 
-        // The title is the last thing in the document: a control character in it.
+        // The title comes last but for the time of its renaming (eight bytes): a control character in it.
+        var end = offer.Length - 8;
         var hostile = offer.ToArray();
-        hostile[hostile.Length - 2] = 0x07;
+        hostile[end - 2] = 0x07;
         Assert.False(GroupCodec.TryDecodeOffer(hostile, out _));
 
         // Spaces around it would not have survived cleaning either.
-        hostile[hostile.Length - 2] = (byte)' ';
-        hostile[hostile.Length - 1] = (byte)' ';
+        hostile[end - 2] = (byte)' ';
+        hostile[end - 1] = (byte)' ';
         Assert.False(GroupCodec.TryDecodeOffer(hostile, out _));
     }
 
@@ -169,6 +219,58 @@ public class GroupTitleTests
         // A guest whose copy has the title the host lacks sends it.
         Assert.False(Group.AddsNothing(untitled.Summary(), Titled(untitled, "Abendrunde")));
         Assert.True(Group.AddsNothing(Titled(untitled, "Abendrunde").Summary(), untitled));
+    }
+
+    [Fact]
+    public void ARenamedGroupKeepsItsNewNameInEveryCopy()
+    {
+        var founded = Titled(GroupTests.Sample(moves: 3), "Abendrunde");
+        var renamed = founded.Rename("  Wiesenfreunde\u0007 ", 5_000);
+        Assert.Equal("Wiesenfreunde", renamed.Title);
+        Assert.Equal(5_000, renamed.TitleChanged);
+
+        // Nothing usable or the same name: nothing changes.
+        Assert.Same(founded, founded.Rename(" \u0007 ", 5_000));
+        Assert.Same(renamed, renamed.Rename("Wiesenfreunde", 6_000));
+
+        // The newer name wins, whichever copy is whose; the founder's name loses to any renaming.
+        Assert.Equal("Wiesenfreunde", Group.Merge(founded, renamed).Title);
+        Assert.Equal("Wiesenfreunde", Group.Merge(renamed, founded).Title);
+        Assert.Equal("Wiesenfreunde", founded.TakeOver(renamed.Summary()).Title);
+        Assert.Equal("Wiesenfreunde", renamed.TakeOver(founded.Summary()).Title);
+        Assert.Equal(5_000, renamed.TakeOver(founded.Summary()).TitleChanged);
+
+        var later = founded.Rename("Dorfbande", 7_000);
+        Assert.Equal("Dorfbande", Group.Merge(renamed, later).Title);
+        Assert.Equal("Dorfbande", later.TakeOver(renamed.Summary()).Title);
+
+        // A guest whose copy was renamed later sends it; an older name adds nothing.
+        Assert.False(Group.AddsNothing(renamed.Summary(), later));
+        Assert.True(Group.AddsNothing(later.Summary(), renamed));
+
+        // The name and its time survive every change of the group, the file and the network.
+        var played = later.FinishGame(300, GroupTests.Progress(1, 9, 2), 8_000).StartGame(Guid.NewGuid(), 5, GroupTests.Progress(1, 9, 2), 8_100);
+        Assert.Equal(("Dorfbande", 7_000L), (played.Title, played.TitleChanged));
+        Assert.True(GroupCodec.TryDecodeFile(GroupCodec.EncodeFile(played), out var read));
+        Assert.Equal(("Dorfbande", 7_000L), (read!.Title, read.TitleChanged));
+        Assert.True(GroupCodec.TryDecodeOffer(GroupCodec.EncodeOffer(new GroupOffer(1, GroupPlan.Continue, played.Summary())), out var received));
+        Assert.Equal(("Dorfbande", 7_000L), (received!.Group!.Title, received.Group.TitleChanged));
+    }
+
+    [Fact]
+    public void RenamingTwiceAtTheSameMomentStillCountsAsNewer()
+    {
+        var group = Titled(GroupTests.Sample(), "Abendrunde").Rename("Dorfbande", 5_000).Rename("Wiesenfreunde", 4_000);
+        Assert.Equal(5_001, group.TitleChanged);
+        Assert.Equal("Wiesenfreunde", Group.Merge(Titled(GroupTests.Sample(), "Abendrunde").Rename("Dorfbande", 5_000), group).Title);
+    }
+
+    [Fact]
+    public void FilesFromBeforeRenamingAreReadWithTheFoundersName()
+    {
+        var group = Titled(GroupTests.Sample(moves: 3), "Abendrunde");
+        Assert.True(GroupCodec.TryDecodeFile(OldFile(6, BodyOf(GroupCodec.EncodeFile(group))), out var read));
+        Assert.Equal(("Abendrunde", 0L), (read!.Title, read.TitleChanged));
     }
 
     private static Group Titled(Group group, string title) =>

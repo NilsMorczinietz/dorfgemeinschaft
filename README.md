@@ -13,7 +13,7 @@
 <p align="center">
   <b>Build one landscape together.</b><br>
   An unofficial mod that brings co-op multiplayer to Dorfromantik: up to four friends share one board,<br>
-  take turns placing tiles and grow their village as a group, connected through Steam, no server needed.
+  take turns placing tiles and grow their village together, connected through Steam, no server needed.
 </p>
 
 <p align="center">
@@ -29,23 +29,25 @@
 </p>
 
 > [!NOTE]
-> **Preview.** Version 0.3.0 is a public preview, built for Dorfromantik 1.2.3.3 on Windows. Games between
+> **Preview.** Version 0.4.0 is a public preview, built for Dorfromantik 1.2.3.3 on Windows. Games between
 > several instances are tested automatically on every change; a full game between two Steam accounts is the last check
 > still open, so please [report](https://github.com/NilsMorczinietz/dorfgemeinschaft/issues/new/choose) anything odd.
 
 ## Features
 
-- **One landscape, taking turns.** Two to four players place tiles in turn on a shared game. Everyone sees the
-  tile in hand move across the board with the player's name above it, can point at spots while waiting and press
-  <kbd>G</kbd> to ping a place for all.
-- **Groups of friends.** Every circle of friends keeps its own unlocks and challenge levels, which grow from game to game,
-  and its unfinished game, which can be continued another evening, also with someone missing or someone new. What a
-  game unlocks takes effect at once, as in a game of your own. At the end, everyone sees what each player added.
-- **Every mode, the group's history.** The host picks Classic, Quick, Hard or a custom mode with the game's own twelve
-  rule sliders; everyone sees the choice in the lobby. Each group keeps a history of its games: date, mode, rules,
+- **One landscape, taking turns.** Up to four players place tiles in turn on a shared game; the host may begin alone
+  and friends join while it runs. Everyone sees the tile in hand move across the board with the player's name above
+  it, can point at spots while waiting and press <kbd>G</kbd> to ping a place for all.
+- **Shared save games.** Every shared save game keeps its players, its unlocks and challenge levels, which grow from
+  game to game, and its unfinished game, which can be continued another evening, also with someone missing or someone
+  new. What a game unlocks takes effect at once, as in a game of your own. At the end, everyone sees what each player
+  added.
+- **Every mode, a history.** The host picks Classic, Quick, Hard or a custom mode with the game's own twelve
+  rule sliders; everyone sees the choice at the table. Each save game keeps a history of its games: date, mode, rules,
   points and each player's share, with the best and the average score.
-- **Open tables.** When a friend hosts one of your groups, its card says *Open at …* and one click sits you down. No
-  invitation needed; only the group's members and the host's Steam friends get a seat.
+- **Open tables, up to four at a time.** Any number of friends can belong to a save game. When one of them hosts it, its
+  card says *Open at …* and one click sits you down, no invitation needed. The host can remove a player (and let them
+  in again); only the save game's players and the host's Steam friends get a seat.
 - **Made of the game's own parts.** The multiplayer screen is assembled from the game's menus, cards and fonts,
   so it looks and feels like Dorfromantik. Texts follow the game's language (German or English).
 - **Safe for your saves.** Multiplayer runs on a profile of its own: saves, unlocks, achievements and leaderboards of
@@ -57,20 +59,20 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/groups.webp" alt="Multiplayer screen with the group cards, one saying Open at Tim"></td>
-    <td width="50%"><img src="docs/images/lobby.webp" alt="Lobby of a group with an unfinished game"></td>
+    <td width="50%"><img src="docs/images/groups.webp" alt="Multiplayer screen with the save game cards, one saying Open at Tim"></td>
+    <td width="50%"><img src="docs/images/lobby.webp" alt="The table of a save game with an unfinished game"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Each group of friends has its own card, like a save game. <i>Open at Tim</i>: one click to join.</sub></td>
-    <td align="center"><sub>The lobby: the game's mode tabs, who is there, the group's open game, continue or start anew.</sub></td>
+    <td align="center"><sub>Every shared save game has its card, as in the game. <i>Open at Tim</i>: one click to join.</sub></td>
+    <td align="center"><sub>The table: the game's mode tabs, who sits there, the open game, continue or start anew.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/rules.webp" alt="The custom mode's rules with the game's sliders in two columns"></td>
-    <td width="50%"><img src="docs/images/history.webp" alt="The group's history: games with mode, date, points and tiles"></td>
+    <td width="50%"><img src="docs/images/history.webp" alt="The save game's history: games with mode, date, points and tiles"></td>
   </tr>
   <tr>
     <td align="center"><sub>Custom mode: the game's own twelve rules, chosen by the host, seen by everyone.</sub></td>
-    <td align="center"><sub>Every group keeps its history: each game with its mode, points and each player's share.</sub></td>
+    <td align="center"><sub>Every save game keeps its history: each game with its mode, points and each player's share.</sub></td>
   </tr>
 </table>
 
@@ -94,17 +96,17 @@ The installer finds the game through Steam, checks that it matches, sets up the 
 launch option `-dorf-multiplayer`, so Dorfromantik started from Steam runs in multiplayer mode. Every download is
 verified against a pinned SHA-256 checksum before anything in the game folder changes.
 
-`Uninstall.cmd` restores the original game and removes the launch option; your groups' progress is kept for a later
+`Uninstall.cmd` restores the original game and removes the launch option; your save games are kept for a later
 installation. Details, troubleshooting and what exactly changes: [installation guide](docs/installation.md).
 
 ## Play together
 
-**Host:** start Dorfromantik, choose **Multiplayer** at the right edge of the main menu, click a group (or found one
+**Host:** start Dorfromantik, choose **Multiplayer** in the main menu on the left, click a save game (or create one
 with **+**), pick a mode with the tabs at the top, invite friends through the Steam overlay and press **Start game**
 when everyone is there.
 
-**Friends:** accept the invitation in Steam, the game starts in multiplayer mode by itself. Members of a group can also
-simply click the group's card when it says *Open at …*.
+**Friends:** accept the invitation in Steam, the game starts in multiplayer mode by itself. Players of a save game can also
+simply click its card when it says *Open at …*.
 
 The whole guide, from the lobby to the end of a game: [playing together](docs/playing.md).
 
@@ -164,14 +166,14 @@ dotnet test                   # unit tests of the game-independent core
 dotnet build -p:Deploy=true   # also copy the plugin into the game's BepInEx folder
 ```
 
-Setting up BepInEx for development, the test tools (automated multi-instance games, Steam probe, screen gallery) and
+Setting up BepInEx for development, the test tools (automated multi-instance games, Steam probe) and
 the release process are described in the [developer guide](docs/development.md).
 
 ## Project layout
 
 | Path | Content |
 |---|---|
-| [`src/Dorfgemeinschaft.Core`](src/Dorfgemeinschaft.Core) | Protocol, sessions, groups, updates; no Unity or game references, fully unit-tested |
+| [`src/Dorfgemeinschaft.Core`](src/Dorfgemeinschaft.Core) | Protocol, sessions, save games (groups), updates; no Unity or game references, fully unit-tested |
 | [`src/Dorfgemeinschaft.Plugin`](src/Dorfgemeinschaft.Plugin) | The BepInEx plugin: Harmony patches, Steam transport, menu and in-game interface |
 | [`tests`](tests) | xUnit tests of the core |
 | [`packaging`](packaging) | Player package: installer (Windows PowerShell), its window, read-me files |

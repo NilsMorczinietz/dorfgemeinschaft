@@ -93,10 +93,11 @@ public static class GroupCodec
     /// <summary>
     /// Version 2 added the group's title, version 3 who placed each placement of the open game,
     /// version 4 when the open game's unlocks take effect, version 5 the open game's settings and
-    /// the group's history; older files are still read (no title, nobody known, unlocks from the
-    /// next game on as they were played, Classic, no history).
+    /// the group's history, version 6 which members a host removed, version 7 when the group was last
+    /// renamed; older files are still read (no title, nobody known, unlocks from the next game on as
+    /// they were played, Classic, no history, nobody removed, the founder's name).
     /// </summary>
-    public const int FileVersion = 5;
+    public const int FileVersion = 7;
 
     /// <summary>Stands for "who placed it is not known" in the placer index of a placement.</summary>
     private const byte UnknownPlacer = byte.MaxValue;
@@ -143,7 +144,8 @@ public static class GroupCodec
             return false;
         }
 
-        return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2, withPlacers: version >= 3, withUnlocks: version >= 4, withHistory: version >= 5), out group);
+        return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2, withPlacers: version >= 3, withUnlocks: version >= 4, withHistory: version >= 5,
+            withMemberStates: version >= 6, withTitleChanged: version >= 7), out group);
     }
 
     public static byte[] EncodeOffer(GroupOffer offer) => Document(w =>
@@ -347,10 +349,13 @@ public static class GroupCodec
             w.WriteString(member.Key);
             w.WriteString(member.Name);
             w.WriteInt64(member.LastPlayed);
+            w.WriteBool(member.Removed);
+            w.WriteInt32(member.Revision);
         }
     }
 
-    private static List<GroupMember>? ReadMembers(PacketReader r)
+    /// <param name="withStates">False only for group files before version 6, written before members could be removed.</param>
+    private static List<GroupMember>? ReadMembers(PacketReader r, bool withStates = true)
     {
         if (!r.TryReadByte(out var count) || count > Group.MaxMembers)
         {
@@ -366,7 +371,14 @@ public static class GroupCodec
                 return null;
             }
 
-            members.Add(new GroupMember(key, name, lastPlayed));
+            var removed = false;
+            var revision = 0;
+            if (withStates && (!r.TryReadBool(out removed) || !r.TryReadInt32(out revision) || revision < 0))
+            {
+                return null;
+            }
+
+            members.Add(new GroupMember(key, name, lastPlayed, removed, revision));
         }
 
         return members;
@@ -509,6 +521,8 @@ public static class GroupCodec
         {
             WriteRecord(w, record);
         }
+
+        w.WriteInt64(group.TitleChanged);
     }
 
     private static void WriteRecord(PacketWriter w, GameRecord record)
@@ -565,10 +579,13 @@ public static class GroupCodec
     /// effect from the next game on, and is continued that way.
     /// </param>
     /// <param name="withHistory">False only for group files before version 5: Classic games, no history yet.</param>
-    private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true, bool withPlacers = true, bool withUnlocks = true, bool withHistory = true)
+    /// <param name="withMemberStates">False only for group files before version 6: nobody removed.</param>
+    /// <param name="withTitleChanged">False only for group files before version 7: the founder's name.</param>
+    private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true, bool withPlacers = true, bool withUnlocks = true, bool withHistory = true,
+        bool withMemberStates = true, bool withTitleChanged = true)
     {
         if (!TryReadGuid(r, out var id) || !r.TryReadInt64(out var created) || !r.TryReadInt64(out var lastPlayed)
-            || ReadMembers(r) is not { } members || ReadProgress(r) is not { } progress || !r.TryReadBool(out var hasOpen))
+            || ReadMembers(r, withMemberStates) is not { } members || ReadProgress(r) is not { } progress || !r.TryReadBool(out var hasOpen))
         {
             return null;
         }
@@ -688,6 +705,12 @@ public static class GroupCodec
             }
         }
 
-        return new Group(id, created, lastPlayed, members, progress, open, closed, finished, best, title, history);
+        var titleChanged = 0L;
+        if (withTitleChanged && (!r.TryReadInt64(out titleChanged) || titleChanged < 0))
+        {
+            return null;
+        }
+
+        return new Group(id, created, lastPlayed, members, progress, open, closed, finished, best, title, history, titleChanged);
     }
 }

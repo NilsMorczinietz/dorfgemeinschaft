@@ -64,7 +64,7 @@ already runs. The mod therefore never initialises Steam and never pumps callback
 - callbacks and call results use the game's own `Callback<T>` and `CallResult<T>` with structures the mod defines; one
   small hook supplies their callback numbers.
 
-## Groups and progress
+## Save games (groups) and progress
 
 ```mermaid
 flowchart LR
@@ -76,12 +76,18 @@ flowchart LR
     P -->|after every move| B
 ```
 
-A group (`Core/Groups`) holds its members, its progress (unlocks and challenge levels), at most one unfinished game
+A save game (a group in the code, `Core/Groups`) holds its members, its progress (unlocks and challenge levels), at most one unfinished game
 (seed, settings, start state, move log), the ids of finished games and a history of its last 50 games (settings, result,
 each player's tiles and points; no maps). Files are versioned and checksummed; older versions stay
 readable. When members meet, the host merges the copies: for every unlock and challenge the furthest state wins, of two
 unfinished games the longer one, and finished or dropped games never come back. Histories are united by game id; the
 end of a game is timed by the host, so every copy records the same entry.
+
+Who may sit down is decided by the host for every hello (`OpenTable.Admits`): the save game's members and the host's
+Steam friends, never a member a host removed. A removal (or letting in again) is a state per member with a revision
+counter: of two copies the higher revision counts, at a tie "removed", so copies that meet always agree, and a copy
+that never heard of a removal cannot undo it. A removed player at the table is told why and disconnected
+(`HostSession.SendAway`); in a running game the seat stays free like a player's who left.
 
 Before a game starts, the mod sets the game's progress to exactly the group's start state (`ProgressBridge`), because
 which tiles appear depends on it: quest tiles only enter the stack once their reward is unlocked. Unlocks reached during

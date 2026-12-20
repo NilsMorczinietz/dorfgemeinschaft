@@ -38,7 +38,7 @@ happens, and for anyone who wants to build, test or improve the mod.
 
 ## Pictures
 
-The screenshots in these pages are taken by the mod's own test tools (`tools/menu-gallery.sh`, `tools/net-test.sh` and
+The screenshots in these pages are taken by the mod's own test tools (`tools/net-test.sh` and
 the installer's `-UiPreview`) on an isolated profile with made-up players, then set in a window frame with a transparent background by
 `tools/make-readme-images.py`. They show Dorfromantik, © Toukana Interactive, with the mod installed, only to illustrate
 the mod. The banner and the emblem are the project's own artwork.

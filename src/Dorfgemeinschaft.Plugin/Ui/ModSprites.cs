@@ -6,8 +6,8 @@ using UnityEngine;
 namespace Dorfgemeinschaft.Plugin.Ui;
 
 /// <summary>
-/// The mod's own images, embedded in the plugin assembly (made by tools/make-github-icon.py in the
-/// style of the game's menu icons). Loaded once; null if an image cannot be read.
+/// The mod's own images, embedded in the plugin assembly (made by tools/make-github-icon.py and
+/// tools/make-tab-icons.py in the style of the game's menu icons). Loaded once; null if an image cannot be read.
 /// </summary>
 internal static class ModSprites
 {
@@ -16,6 +16,18 @@ internal static class ModSprites
 
     /// <summary>GitHub button under the pointer: filled hexagon, Octocat cut out.</summary>
     public const string GitHubHover = "github-hover";
+
+    /// <summary>Page tab "Players" at rest: two figures in outline (tools/make-tab-icons.py, like the game's mode icons).</summary>
+    public const string PlayersNormal = "tab-players-normal";
+
+    /// <summary>Page tab "Players" under the pointer: the figures filled.</summary>
+    public const string PlayersHover = "tab-players-hover";
+
+    /// <summary>Page tab "History" at rest: a clock whose ring runs back, in outline.</summary>
+    public const string HistoryNormal = "tab-history-normal";
+
+    /// <summary>Page tab "History" under the pointer: the clock filled, its hands cut out.</summary>
+    public const string HistoryHover = "tab-history-hover";
 
     /// <summary>Back of a face-down tile in shared games (tools/make-tile-back.py), a texture for the board.</summary>
     public const string TileBack = "tile-back";

@@ -11,16 +11,22 @@ using Dorfgemeinschaft.Session;
 namespace Dorfgemeinschaft.Plugin.Steam;
 
 /// <summary>
-/// The groups of this computer as cards, made from the game's save cards: the board of the group's
-/// last game as the picture, its name where a save game has its score, who plays in it over the
-/// picture when pointed at. The "+" founds a new group (with a name), a click on a group's card opens
-/// a table with it, the hexagon in its corner deletes it here (the others keep their copies). Only
-/// while no table is open; groups beyond the cards are reached with "Change group" in the lobby.
+/// The save games (groups) of this computer as cards, made from the game's save cards: the board of
+/// the last game as the picture, its name where a save game has its score, who plays in it over the
+/// picture when pointed at. The "+" creates a new save game (with a name), a click on a card opens a
+/// table with it (or joins a friend's open table), the hexagon in its corner deletes it here (the
+/// others keep their copies). Only while no table is open; more than fit are paged through.
 /// </summary>
 internal sealed partial class SteamLobby
 {
-    /// <summary>With the "+", two rows of four: more would push the screen past its bottom.</summary>
+    /// <summary>With the "+", two rows of four: more would push the screen past its bottom, so they are paged.</summary>
     private const int MaxGroupCards = 7;
+
+    /// <summary>Which page of save games is shown (0: the most recently played).</summary>
+    private int savesPage;
+
+    /// <summary>A save game this player was removed from, clicked: the note about it waits to be closed.</summary>
+    private Group? removedGroupShown;
 
     /// <summary>The groups on the cards; read again (null) when the screen opens, after a game and after a change.</summary>
     private List<Group>? groupList;
@@ -41,11 +47,17 @@ internal sealed partial class SteamLobby
     /// <summary>Like a game mode's page: what it is for, the "Groups" strip and the cards; the questions over them when one is asked.</summary>
     private void AddGroupCards(MenuContent content)
     {
-        // After a finished game its result stands where the introduction would: how it went, then each player.
-        if (message != null && message == outcomeMessage && outcomeTally.Count > 0)
+        // A note (how the last game ended, why a table could not be opened or joined) stands where the
+        // introduction would, above the cards; after a finished game each player follows it.
+        var notice = message?.Invoke();
+        if (!string.IsNullOrEmpty(notice))
         {
-            content.Text(message(), MenuTextKind.Notice);
-            AddTally(content);
+            content.Text(notice!, MenuTextKind.Notice);
+            if (message == outcomeMessage)
+            {
+                AddTally(content);
+            }
+
             resultAbove = true;
         }
         else
@@ -54,14 +66,26 @@ internal sealed partial class SteamLobby
         }
 
         content.Heading(Localizer.T(UiText.GroupsHeading));
-        var groups = gallery?.Groups ?? Groups();
+        var groups = Groups();
+        var pages = Math.Max(1, (groups.Count + MaxGroupCards - 1) / MaxGroupCards);
+        savesPage = Math.Max(0, Math.Min(savesPage, pages - 1));
         var cards = new List<MenuCard> { new MenuCard("+", string.Empty, BeginNaming) };
-        foreach (var group in groups.Take(MaxGroupCards))
+        foreach (var group in groups.Skip(savesPage * MaxGroupCards).Take(MaxGroupCards))
         {
             var chosen = group;
-            var picture = groupPictures.TryGetValue(chosen.Id, out var shot) ? shot : null;
+            var picture = Picture(chosen);
+            if (chosen.IsRemoved(OwnKey))
+            {
+                // Taken out by another player: the card stays (it can be deleted), but no table opens with it.
+                cards.Add(new MenuCard(GroupTitle(chosen), Localizer.T(UiText.MemberRemoved), () => removedGroupShown = chosen, () => groupToDelete = chosen)
+                {
+                    Picture = picture,
+                    Announced = true,
+                });
+                continue;
+            }
 
-            // A friend's table for the group is joined, not opened a second time.
+            // A friend's table for the save game is joined, not opened a second time.
             cards.Add(OpenTableCard(chosen, picture) ?? new MenuCard(GroupTitle(chosen), Details(chosen), () => HostWith(chosen), () => groupToDelete = chosen)
             {
                 Picture = picture,
@@ -69,9 +93,11 @@ internal sealed partial class SteamLobby
         }
 
         content.Cards(cards.ToArray());
-        if (groups.Count > MaxGroupCards)
+        if (pages > 1)
         {
-            content.Text(Localizer.F(UiText.GroupsMore, groups.Count - MaxGroupCards));
+            content.Buttons(
+                new PanelButton(Localizer.T(UiText.SavesNewer), () => savesPage--, savesPage > 0),
+                new PanelButton(Localizer.T(UiText.SavesOlder), () => savesPage++, savesPage < pages - 1));
         }
 
         if (groupNameDraft != null)
@@ -92,17 +118,49 @@ internal sealed partial class SteamLobby
             var doomed = groupToDelete;
             content.Dialog = new PopupContent(
                 Localizer.T(UiText.DeleteGroupQuestion),
-                string.Empty,
+                Localizer.T(UiText.DeleteGroupNote),
                 new PanelButton(Localizer.T(UiText.Yes), () => DeleteGroup(doomed)),
                 new PanelButton(Localizer.T(UiText.No), () => groupToDelete = null))
             {
                 Cancel = () => groupToDelete = null,
                 Card = new MenuCard(GroupTitle(doomed), string.Empty, () => { })
                 {
-                    Picture = groupPictures.TryGetValue(doomed.Id, out var picture) ? picture : null,
+                    Picture = Picture(doomed),
                 },
             };
         }
+        else if (removedGroupShown != null)
+        {
+            var shown = removedGroupShown;
+            void Close() => removedGroupShown = null;
+            content.Dialog = new PopupContent(
+                GroupTitle(shown),
+                Localizer.T(UiText.SelfRemoved),
+                new PanelButton(Localizer.T(UiText.Back), Close),
+                new PanelButton(Localizer.T(UiText.DeleteGroup), () =>
+                {
+                    Close();
+                    groupToDelete = shown;
+                }))
+            {
+                Cancel = Close,
+            };
+        }
+    }
+
+    /// <summary>This player's key, as the save games name their players.</summary>
+    private string OwnKey => selfId != 0 ? SteamTransport.KeyFor(selfId) : string.Empty;
+
+    /// <summary>The save game's picture, read once per screen (and for the cards of other pages when they are turned to).</summary>
+    private UnityEngine.Texture2D? Picture(Group group)
+    {
+        if (!groupPictures.TryGetValue(group.Id, out var picture))
+        {
+            picture = GroupPictures.Texture(Store, group.Id);
+            groupPictures[group.Id] = picture;
+        }
+
+        return picture;
     }
 
     /// <summary>The group's name, or "New group" for one that has neither a name nor players yet.</summary>
@@ -118,7 +176,7 @@ internal sealed partial class SteamLobby
     /// </summary>
     private static string Details(Group group)
     {
-        if (group.Members.Count == 0)
+        if (group.ActiveMembers.Count == 0)
         {
             return Localizer.T(UiText.GroupCardNotPlayed);
         }
@@ -145,6 +203,7 @@ internal sealed partial class SteamLobby
             var store = Store;
             groupList = new GroupDesk(store.LoadAll(), string.Empty).Groups.ToList();
             groupPictures = groupList.Take(MaxGroupCards).ToDictionary(g => g.Id, g => GroupPictures.Texture(store, g.Id));
+            savesPage = 0;
         }
 
         return groupList;
@@ -153,7 +212,8 @@ internal sealed partial class SteamLobby
     private void BeginNaming()
     {
         groupToDelete = null;
-        groupNameDraft = Localizer.F(UiText.NewGroupDefault, (gallery?.Groups ?? Groups()).Count + 1);
+        removedGroupShown = null;
+        groupNameDraft = Localizer.F(UiText.NewGroupDefault, Groups().Count + 1);
     }
 
     /// <summary>The "+" card's question answered: the group is saved, and a table opens with it.</summary>
@@ -166,11 +226,6 @@ internal sealed partial class SteamLobby
         }
 
         groupNameDraft = null;
-        if (gallery != null)
-        {
-            return;
-        }
-
         var group = Group.New(Guid.NewGuid(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), GroupProgress.Empty, title);
         if (!Store.Save(group))
         {
@@ -186,11 +241,6 @@ internal sealed partial class SteamLobby
     private void DeleteGroup(Group group)
     {
         groupToDelete = null;
-        if (gallery != null)
-        {
-            return;
-        }
-
         if (!Store.Remove(group.Id))
         {
             message = () => Localizer.T(UiText.GroupDeleteFailed);
@@ -202,11 +252,6 @@ internal sealed partial class SteamLobby
     /// <summary>A click on a group's card: a table is opened, with this group from the start.</summary>
     private void HostWith(Group group)
     {
-        if (gallery != null)
-        {
-            return;
-        }
-
         hostGroup = group.Id;
         Host();
     }

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Draws the pictures of the README and the docs into docs/images/.
 
-  python3 -I tools/make-readme-images.py <gallery folder> <net-test folder> <installer preview folder>
+  python3 -I tools/make-readme-images.py <net-test folder> <installer preview folder>
 
 - banner.png and social-preview.png: own artwork only (the project's hexagon emblem, Open Sans).
   Nothing of the game's logo, font or art is used.
-- Screenshots (WebP with transparency): pictures from tools/menu-gallery.sh, tools/net-test.sh
-  and the installer's -UiPreview, each set in a window frame with a soft shadow. Whole screens,
-  uncut, so every window keeps the screen's own aspect ratio (16:10).
+- Screenshots (WebP with transparency): pictures from tools/net-test.sh and the installer's
+  -UiPreview, each set in a window frame with a soft shadow. Whole screens, uncut, so every window
+  keeps the screen's own aspect ratio (16:10). The menu pictures in docs/images (groups, lobby,
+  rules, history, players, start screen, unlocks) are kept as they are; this script no longer makes them.
 
 Needs Pillow and the Open Sans fonts (fonts-open-sans; Apache License 2.0).
 """
@@ -31,12 +32,6 @@ INK = (36, 44, 20)
 
 # The screenshots of the README: output name, source folder key, file, crop box (fractions) or None.
 SHOTS = [
-    ("groups", "gallery", "04-offene-gruppe-bei-freund.png", None),
-    ("lobby", "gallery", "15-host-bekannte-gruppe-offene-partie.png", None),
-    ("rules", "gallery", "21-host-regeln-anpassen.png", None),
-    ("history", "gallery", "24-verlauf.png", None),
-    ("start-screen", "gallery", "52-startbildschirm-in-der-lobby.png", None),
-    ("group-unlocks", "gallery", "57-freischaltungen-der-gruppe.png", None),
     ("in-game", "net", "net-result-anna.png", None),
 ]
 INSTALLER = [
@@ -205,9 +200,9 @@ def save(img, name, quality=88):
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
-    folders = {"gallery": Path(sys.argv[1]), "net": Path(sys.argv[2]), "installer": Path(sys.argv[3])}
+    folders = {"net": Path(sys.argv[1]), "installer": Path(sys.argv[2])}
     save(banner((2560, 720)), "banner.png")
     save(banner((1280, 640), subtitle=False), "social-preview.png")
     for name, key, file, crop in SHOTS:

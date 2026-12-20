@@ -128,6 +128,27 @@ public sealed class ClientSession
     /// <summary>True while the game is being rebuilt from the host's record (after drifting, or when joining late).</summary>
     public bool IsCatchingUp => catchingUp && (State == ClientState.Resyncing || State == ClientState.Starting || State == ClientState.Playing);
 
+    /// <summary>
+    /// Placements the host confirmed that wait to be made in this game. More than one means this game is
+    /// behind, as while the host restores a continued game: the waiting ones can follow without pause.
+    /// </summary>
+    public int QueuedPlacements
+    {
+        get
+        {
+            var count = 0;
+            foreach (var message in pendingEvents)
+            {
+                if (message is PlaceConfirmedMessage)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
     /// <summary>Everyone at the table in turn order, as announced by the host (already in the lobby).</summary>
     public IReadOnlyList<PlayerSeat> Seats
     {
@@ -545,6 +566,8 @@ public sealed class ClientSession
 
     private void ApplySeat(SeatChangedMessage seat)
     {
+        // A seat added to the running game (someone joined a game that began with fewer players).
+        PlayerCount = Math.Max(PlayerCount, seat.PlayerIndex + 1);
         seats[seat.PlayerIndex] = seat.Status;
         pointers.Clear(seat.PlayerIndex);
         names[seat.PlayerIndex] = PlayerName.Sanitize(seat.Name);

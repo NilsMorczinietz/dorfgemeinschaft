@@ -31,9 +31,6 @@ internal sealed partial class SteamLobby
     private const int MaxFriends = 500;
     private const int MaxLobbiesAsked = 32;
 
-    /// <summary>Absent members listed under the seats in the lobby, at most.</summary>
-    private const int MaxAbsentMembers = 4;
-
     /// <summary>Friends' tables by the group they play with.</summary>
     private readonly Dictionary<Guid, SeenTable> openTables = new Dictionary<Guid, SeenTable>();
 
@@ -158,11 +155,6 @@ internal sealed partial class SteamLobby
 
     private void JoinTable(ulong lobby)
     {
-        if (gallery != null)
-        {
-            return;
-        }
-
         Plugin.Log.LogInfo("Multiplayer: joining a friend's open table.");
         Join(lobby);
     }
@@ -175,21 +167,6 @@ internal sealed partial class SteamLobby
             && ulong.TryParse(key.Substring(Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
             && id != 0
             && SteamNative.HasFriend(SteamNative.Friends(), id, SteamNative.FriendFlagImmediate);
-    }
-
-    /// <summary>The members of the lobby's group who are not at the table, pale under the seats: they can sit down without an invitation.</summary>
-    private static void AddAbsentMembers(MenuContent content, ILobbyView net)
-    {
-        if (net.LobbyGroup is not { Members.Count: > 0 } group)
-        {
-            return;
-        }
-
-        var seated = new HashSet<string>(net.Seats.Select(s => s.Name), StringComparer.Ordinal);
-        foreach (var name in group.Members.Select(m => m.Name).Where(n => !seated.Contains(n)).Distinct(StringComparer.Ordinal).Take(MaxAbsentMembers))
-        {
-            content.Seat(new MenuSeat(-1, name, string.Empty, isLocal: false, present: false));
-        }
     }
 
     private sealed class SeenTable

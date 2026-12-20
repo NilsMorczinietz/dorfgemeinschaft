@@ -24,6 +24,9 @@ public enum InjectedFault
 
     /// <summary>Leave the game on purpose after the given placement.</summary>
     Leave,
+
+    /// <summary>Host: remove the player on seat 1 from the group after the given placement (sent away from the table).</summary>
+    Remove,
 }
 
 /// <summary>Which group an unattended host plays with (people choose in the lobby).</summary>
@@ -65,7 +68,7 @@ public sealed class LaunchOptions
     /// <summary>TCP port on the local machine.</summary>
     public int Port { get; private set; } = DefaultPort;
 
-    /// <summary>Host: number of players (including the host) to wait for before the game starts.</summary>
+    /// <summary>Host: number of players (including the host) to wait for before the game starts; 1 begins alone (others may join the running game).</summary>
     public int Players { get; private set; } = 2;
 
     /// <summary>Host: tile generator seed; null lets the host pick one.</summary>
@@ -186,7 +189,7 @@ public sealed class LaunchOptions
             case "-dorf-port":
                 return Number(key, value, 1024, 65535, v => Port = v);
             case "-dorf-players":
-                return Number(key, value, 2, 4, v => Players = v);
+                return Number(key, value, 1, 4, v => Players = v);
             case "-dorf-seed":
                 // -1 is the game's own marker for "no fixed seed".
                 return Number(key, value, int.MinValue, int.MaxValue, v => Seed = v) ?? (Seed == -1 ? "-dorf-seed must not be -1" : null);
@@ -244,14 +247,20 @@ public sealed class LaunchOptions
     /// <summary>Format <c>kind@placement</c>, e.g. <c>desync@6</c>.</summary>
     private string? ApplyFault(string value)
     {
-        const string Error = "-dorf-fault must be desync@<n> or leave@<n> with n from 1 to 10000";
+        const string Error = "-dorf-fault must be desync@<n>, leave@<n> or remove@<n> with n from 1 to 10000";
         var parts = value.Split('@');
         if (parts.Length != 2)
         {
             return Error;
         }
 
-        Fault = parts[0] == "desync" ? InjectedFault.Desync : parts[0] == "leave" ? InjectedFault.Leave : InjectedFault.None;
+        Fault = parts[0] switch
+        {
+            "desync" => InjectedFault.Desync,
+            "leave" => InjectedFault.Leave,
+            "remove" => InjectedFault.Remove,
+            _ => InjectedFault.None,
+        };
         if (Fault == InjectedFault.None
             || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var placement)
             || placement < 1 || placement > 10_000)
@@ -296,6 +305,11 @@ public sealed class LaunchOptions
         if (Fault == InjectedFault.Desync && Role != NetRole.Client)
         {
             return "-dorf-fault desync is only valid for a client";
+        }
+
+        if (Fault == InjectedFault.Remove && Role != NetRole.Host)
+        {
+            return "-dorf-fault remove is only valid for the host";
         }
 
         if (Role == NetRole.Client)

@@ -11,6 +11,8 @@
 #     rejoin      client1 is killed, started again, joins the running game and catches up
 #     host-crash  the host is killed; every client must notice and end by itself
 #     desync      client1 reports a wrong state once; it must rebuild the game and play on
+#     remove      the host removes client1 from the save game; it is sent away and turned away when it comes back
+#     late        the host begins alone; the others join the running game after FAULT_AT placements on new seats
 # (With NAMES, the second name takes the part of client1.)
 #
 # UI_LANGUAGE=German (or English, Auto) shows the mod's texts in that language for this run.
@@ -40,7 +42,7 @@ port="${PORT:-47800}"; timeout="${TIMEOUT_SECONDS:-600}"; fault_at="${FAULT_AT:-
 # networking); the host would then wait for nobody. Checked once, before any instance starts.
 (cd /mnt/c && powershell.exe -NoProfile -Command "try { \$l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $port); \$l.Start(); \$l.Stop(); exit 0 } catch { exit 1 }") >/dev/null 2>&1 \
   || die "port $port on 127.0.0.1 cannot be opened (blocked by Windows?); choose another one with PORT=..."
-[[ "$scenario" =~ ^(normal|leave|rejoin|host-crash|desync)$ ]] || die "unknown scenario '$scenario'"
+[[ "$scenario" =~ ^(normal|leave|rejoin|host-crash|desync|remove|late)$ ]] || die "unknown scenario '$scenario'"
 group="${GROUP:-auto}"
 [[ "$group" =~ ^(auto|new|latest|founded)$ ]] || die "GROUP must be auto, new, latest or founded"
 unlocks="${UNLOCKS:-at-once}"
@@ -53,6 +55,10 @@ fi
 # The others play on while client1 restarts (about 20 seconds): the game must last long enough.
 if [ "$scenario" = rejoin ] && [ "$moves" -gt 0 ] && [ "$moves" -lt $((fault_at + 40)) ]; then
   die "rejoin needs moves 0 (until game over) or at least $((fault_at + 40))"
+fi
+# The removed player starts again (and the late ones join) and must find the game still running.
+if [[ "$scenario" =~ ^(remove|late)$ ]] && [ "$moves" -gt 0 ] && [ "$moves" -lt $((fault_at + 40)) ]; then
+  die "$scenario needs moves 0 (until game over) or at least $((fault_at + 40))"
 fi
 
 require_game
@@ -149,15 +155,23 @@ echo "Starting ${names[*]} (seed $seed, $moves placements, port $port, scenario 
 host_marker="$(mktemp)"
 for name in "${names[@]}"; do
   if [ "$name" = "$host_name" ]; then
-    options="'-dorf-net','host','-dorf-players','$players','-dorf-seed','$seed','-dorf-moves','$moves','-dorf-group','$group','-dorf-unlocks','$unlocks'"
+    # The host starts when everyone is there, or alone in the scenario late.
+    options="'-dorf-net','host','-dorf-players','$([ "$scenario" = late ] && echo 1 || echo "$players")','-dorf-seed','$seed','-dorf-moves','$moves','-dorf-group','$group','-dorf-unlocks','$unlocks'"
     if [ -n "$mode" ]; then options+=",'-dorf-mode','$mode'"; fi
+    if [ "$scenario" = remove ]; then options+=",'-dorf-fault','remove@$fault_at'"; fi
   else
     options="'-dorf-net','client'"
     if [ "$name" = "$faulty" ] && [ "$scenario" = leave ]; then options+=",'-dorf-fault','leave@$fault_at'"; fi
     if [ "$name" = "$faulty" ] && [ "$scenario" = desync ]; then options+=",'-dorf-fault','desync@$fault_at'"; fi
   fi
+  if [ "$scenario" = late ] && [ "$name" != "$host_name" ]; then continue; fi
   launch "$name" "$options"
 done
+if [ "$scenario" = late ]; then
+  wait_for_placements "$fault_at"
+  echo "The host has placed $(host_placements) tiles alone; the others join ..."
+  for name in "${names[@]:1}"; do launch "$name" "'-dorf-net','client'"; done
+fi
 
 # The faults the script itself causes.
 expected=("${names[@]}")
@@ -167,6 +181,18 @@ case "$scenario" in
     echo "Killing $faulty after $(host_placements) placements, then starting it again ..."
     kill_instance "$faulty"
     wait_for_placements $((fault_at + 2))
+    launch "$faulty" "'-dorf-net','client'"
+    ;;
+  remove)
+    # The host removes the second player; once its game has ended, it tries to sit down again.
+    waited=0
+    until [ -f "$(result_of "$faulty")" ]; do
+      sleep 2; waited=$((waited + 2))
+      [ "$waited" -lt "$timeout" ] || die "$faulty was not sent away"
+    done
+    for _ in $(seq 1 20); do running "${pid_of[$faulty]}" || break; sleep 2; done
+    mv "$(result_of "$faulty")" "$PLUGIN_DATA/net-result-$faulty-removed.txt"
+    echo "$faulty was sent away after $(host_placements) placements; it tries to join again ..."
     launch "$faulty" "'-dorf-net','client'"
     ;;
   host-crash)
@@ -295,6 +321,27 @@ case "$scenario" in
     for name in "${names[@]:1}"; do check "$name has the host's board" "same_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name saved the host's group" "same_group_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name unlocked what the host unlocked" "same_unlocks_as_host $name"; done
+    ;;
+  late)
+    for name in "${names[@]}"; do check "$name finished the game" "ok $name"; done
+    check "the host began alone, everyone was there at the end" '[ "$(field "$host_name" players)" = "1 at the start, $players at the end" ]'
+    check "no desync reported" '[ "$(field "$host_name" desync-reports)" = 0 ]'
+    for name in "${names[@]:1}"; do check "$name caught up and has the host's board" "same_as_host $name"; done
+    for name in "${names[@]:1}"; do check "$name saved the host's save game, as a player of it" "same_group_as_host $name"; done
+    check "everyone belongs to the save game" '[ "$(field "$host_name" group | sed "s/.*, //")" = "$players members" ]'
+    check "the statistics add up to the game" tally_adds_up
+    ;;
+  remove)
+    check "the host finished the game" "ok $host_name"
+    check "$faulty was told it was removed" '[ "$(sed -n "s/^message: //p" "$PLUGIN_DATA/net-result-$faulty-removed.txt" | tr -d "\r")" = "removed from the save game by the host" ]'
+    check "$faulty could not sit down again" '[ "$(field "$faulty" message)" = "removed from the save game by the host" ]'
+    check "the host played on without $faulty" '[ "$(field "$host_name" players)" = "$players at the start, $((players - 1)) at the end" ]'
+    check "the save game names $faulty as removed" '[ "$(field "$host_name" group-removed)" = "$faulty" ]'
+    for name in "${names[@]:2}"; do
+      check "$name finished the game" "ok $name"
+      check "$name has the host's board" "same_as_host $name"
+      check "$name saved the host's group, with the removal" "same_group_as_host $name && [ \"\$(field $name group-removed)\" = \"$faulty\" ]"
+    done
     ;;
   host-crash)
     for name in "${names[@]:1}"; do

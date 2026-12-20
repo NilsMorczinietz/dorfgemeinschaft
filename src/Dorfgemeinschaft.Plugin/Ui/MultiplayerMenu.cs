@@ -34,8 +34,15 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
     private const int MaxAttempts = 3;
     private const float RetrySeconds = 2f;
 
-    /// <summary>Distance of the tab from the bottom of the screen, clear of the bug report button.</summary>
-    private const float TabBottom = 150f;
+    /// <summary>Distance of the status lines from the bottom of the screen, clear of the bug report button.</summary>
+    private const float StatusBottom = 150f;
+
+    /// <summary>
+    /// The navigation list with the multiplayer entry: at least this much room above and below it (between the logo
+    /// and the icon row); where the screen is too low for that, the entries get lower, down to the smallest height.
+    /// </summary>
+    private const float NavigationMinGap = 40f;
+    private const float NavigationMinEntryHeight = 60f;
 
     /// <summary>Size and corner distance of the GitHub button, like the game's icon buttons at the bottom left.</summary>
     private const float LinkButtonSize = 85f;
@@ -43,8 +50,7 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
     private static readonly Vector3[] Corners = new Vector3[4];
     private const string LinkButtonName = "Dorfgemeinschaft_GitHub";
 
-    /// <summary>Space between the tab and the status lines above it, and their distance from the right edge (as below the mode tab).</summary>
-    private const float StatusGap = 25f;
+    /// <summary>The status lines' distance from the right edge (as below the mode tab).</summary>
     private const float StatusInset = 25f;
 
     private Func<MenuContent> source = () => new MenuContent();
@@ -57,27 +63,39 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
     /// <summary>A question over the screen (a group's name, deleting a group).</summary>
     private GamePopup? dialog;
 
-    /// <summary>Above the tab on the start screen: which table and group one is at, while there is one.</summary>
+    /// <summary>At the bottom right of the start screen: which table and group one is at, while there is one.</summary>
     private TextMeshProUGUI? status;
     private string shownStatus = string.Empty;
     private MainMenuUi? builtInto;
     private MainMenuScreen? screen;
-    private MenuTab? entry;
+    /// <summary>The entry "Multiplayer" in the start screen's navigation list, below the game's own.</summary>
+    private ButtonManager? entry;
+
+    /// <summary>The navigation list (between logo and icon row) and its column of entries, centred anew when its height changes.</summary>
+    private RectTransform? navigationList;
+    private RectTransform? navigationContent;
+    private float navigationEntryHeight;
+    private Vector2 navigationAligned;
     private GameObject? linkButton;
 
     /// <summary>The news button the GitHub button was copied from; it stands level with it.</summary>
     private RectTransform? linkTemplate;
-    private TextMeshProUGUI? entryText;
     private Templates? templates;
     private string shownSignature = string.Empty;
 
     /// <summary>What can be selected on the screen as drawn last, in order.</summary>
     private List<Selectable> drawn = new List<Selectable>();
     private string drawnPage = string.Empty;
+
+    /// <summary>Whether the screen was open last frame: when it opens, it takes the selection from the start screen.</summary>
+    private bool wasOpen;
     private string entryLabel = string.Empty;
     private float nextAttempt;
     private int attempts;
     private bool openWhenBuilt;
+
+    /// <summary>The game's rewards screen was opened from this screen (and leads back to it).</summary>
+    private bool rewardsFromHere;
 
     public static MultiplayerMenu? Instance { get; private set; }
 
@@ -134,7 +152,27 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
         }
 
         builtInto.SwitchToScreen(MainMenuScreenType.Rewards);
+        rewardsFromHere = true;
         return true;
+    }
+
+    /// <summary>
+    /// The game closes its rewards screen to the start screen (Escape, or its entry clicked again); opened from
+    /// here, it leads back here instead. Another entry chosen meanwhile ends that.
+    /// </summary>
+    private void ReturnFromRewards()
+    {
+        var active = builtInto!.ActiveScreen;
+        if (!rewardsFromHere || active == MainMenuScreenType.Rewards)
+        {
+            return;
+        }
+
+        rewardsFromHere = false;
+        if (active == MainMenuScreenType.NavigationBar)
+        {
+            Open();
+        }
     }
 
     private void Update()
@@ -156,20 +194,17 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
             Open();
         }
 
+        ReturnFromRewards();
+
         var label = Localizer.T(UiText.MenuEntry);
         if (label != entryLabel)
         {
-            entryText!.text = label;
+            SetButtonText(entry!, label);
             entryLabel = label;
         }
 
-        // The tab belongs to the start screen, like the game's own corner panels.
+        AlignNavigation();
         var onStart = builtInto!.ActiveScreen == MainMenuScreenType.NavigationBar;
-        if (entry!.gameObject.activeSelf != onStart)
-        {
-            entry.gameObject.SetActive(onStart);
-        }
-
         ShowStatus(onStart);
         ShowBoardNotice();
         AlignLinkButton();
@@ -181,7 +216,48 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
             shownSignature = signature;
         }
 
-        ShowDialog(IsOpen ? content.Dialog : null);
+        // Opened without a change of content (nothing redrawn): the selection would stay on the start screen's
+        // entry, lit beside this screen's. The game's own screens take it, so this one does too.
+        var open = IsOpen;
+        if (open && !wasOpen)
+        {
+            TakeSelection();
+        }
+
+        wasOpen = open;
+        ShowDialog(open ? content.Dialog : null);
+    }
+
+    /// <summary>
+    /// The first button of this screen gets the selection (gamepad), or the menu's entry on the left (mouse): no other
+    /// left entry stays lit.
+    /// </summary>
+    private void TakeSelection()
+    {
+        var events = UnityEngine.EventSystems.EventSystem.current;
+        if (events == null || screen == null)
+        {
+            return;
+        }
+
+        var current = events.currentSelectedGameObject;
+        if (current != null && current.transform.IsChildOf(screen.transform))
+        {
+            return;
+        }
+
+        // With the mouse the menu's own entry stays lit beside the screen, as the game's entries do beside theirs.
+        Selectable? target = UsesPointer
+            ? entry != null ? entry.GetComponent<Button>() : null
+            : drawn.FirstOrDefault(s => s != null && s.interactable && s.gameObject.activeInHierarchy && s == screen.defaultSelectable);
+        if (target != null)
+        {
+            target.Select();
+        }
+        else
+        {
+            events.SetSelectedGameObject(null);
+        }
     }
 
     /// <summary>The menu's question over its screen; it goes with the screen.</summary>
@@ -213,6 +289,9 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
         // A new main menu (the game reloaded it): everything is built again.
         screen = null;
         entry = null;
+        navigationList = null;
+        navigationContent = null;
+        navigationAligned = Vector2.zero;
         status = null;
         shownStatus = string.Empty;
         board?.Destroy();
@@ -250,11 +329,9 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
         }
 
         var navigationEntry = LastNavigationEntry(navigation);
-        var modeTab = menu.scoreScreen == null ? null : menu.scoreScreen.GetComponentsInChildren<Transform>(true)
-            .FirstOrDefault(t => t.name.StartsWith("UI_HalfRow_Title_H2", StringComparison.Ordinal) && t.GetComponentInChildren<TextMeshProUGUI>(true) != null);
-        if (modeTab == null)
+        if (navigationEntry == null || navigationEntry.transform.parent.parent is not RectTransform list)
         {
-            return "the main menu has no mode tab to copy";
+            return "the main menu's navigation list has no entry to copy";
         }
 
         templates ??= Templates.Find(news, navigation.transform.parent);
@@ -289,10 +366,15 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
         rect.anchoredPosition = new Vector2(rect.rect.width, newScreen.hiddenAnchoredPos.y);
         menu.menuScreenByType[ScreenType] = newScreen;
 
-        // The entry: a copy of the mode tab, at the right edge above the bug report button.
-        var tab = BuildTab(menu, modeTab.gameObject, navigationEntry != null ? navigationEntry.GetComponent<ButtonSound>() : null);
-        // The lines above the tab look like the "Highscore" line below the mode tab: plain, without an outline.
-        var highscoreLabel = menu.scoreScreen!.GetComponentsInChildren<TextMeshProUGUI>(true).FirstOrDefault(t => t.name == "Label_Highscore");
+        // The entry: a copy of the navigation list's last entry, below it.
+        var navEntry = BuildEntry(menu, navigationEntry);
+        navigationList = list;
+        navigationContent = (RectTransform)navigationEntry.transform.parent;
+        navigationEntryHeight = navigationEntry.GetComponent<LayoutElement>() is { preferredHeight: > 0f } element ? element.preferredHeight : 80f;
+
+        // The status lines look like the "Highscore" line below the mode tab: plain, without an outline.
+        var highscoreLabel = menu.scoreScreen == null ? null
+            : menu.scoreScreen.GetComponentsInChildren<TextMeshProUGUI>(true).FirstOrDefault(t => t.name == "Label_Highscore");
         status = templates.StatusLines(menu.transform, highscoreLabel);
         board = templates.Popup(menu.transform, PopupPlace.Top, 900f, withInput: false);
         dialog = templates.Popup(menu.transform, PopupPlace.Center, 820f, withInput: true);
@@ -301,61 +383,84 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
         linkButton = BuildLinkButton(navigation, rect);
 
         screen = newScreen;
-        entry = tab;
+        entry = navEntry;
         return null;
     }
 
-    private MenuTab BuildTab(MainMenuUi menu, GameObject modeTab, ButtonSound? sounds)
+    /// <summary>
+    /// "Multiplayer" as the navigation list's last entry: a copy of the game's last entry (look, hover, sounds,
+    /// gamepad), opening this screen.
+    /// </summary>
+    private ButtonManager BuildEntry(MainMenuUi menu, ButtonManager template)
     {
-        var copy = templates!.Clone(modeTab);
-        copy.name = "Dorfgemeinschaft_MultiplayerTab";
-        var rect = (RectTransform)copy.transform;
-        rect.SetParent(menu.transform, false);
-        rect.anchorMin = rect.anchorMax = new Vector2(1f, 0f);
-        rect.pivot = new Vector2(1f, 0f);
-        rect.anchoredPosition = new Vector2(0f, TabBottom);
-        rect.localScale = Vector3.one;
+        var copy = templates!.Clone(template.gameObject);
+        copy.name = "Button_MenuNav_Dorfgemeinschaft_Multiplayer";
+        copy.transform.SetParent(template.transform.parent, false);
+        copy.transform.SetSiblingIndex(template.transform.GetSiblingIndex() + 1);
+        copy.SetActive(true);
 
-        var label = copy.GetComponentInChildren<TextMeshProUGUI>(true);
-        label.enableAutoSizing = false;
-        label.fontSize = 42f;
-        label.text = Localizer.T(UiText.MenuEntry);
-        entryText = label;
+        var manager = copy.GetComponent<ButtonManager>();
+        SetButtonText(manager, Localizer.T(UiText.MenuEntry));
+        manager.clickEvent = new UnityEvent();
+        manager.clickEvent.AddListener(() => menu.SwitchToScreen(ScreenType));
+        var button = copy.GetComponent<Button>();
+        button.onClick = new Button.ButtonClickedEvent();
 
-        // Two figures stand after the name, where the mode tab shows the mode's icon.
-        const float IconSize = 40f;
-        var iconWidth = PlayerIcon.WidthFor(PlayerIconKind.Group, IconSize);
-        label.margin = new Vector4(0f, 0f, iconWidth + 14f, 0f);
-        var icon = PlayerIcon.Create(label.transform, IconSize, PlayerIconKind.Group);
-        icon.Root.GetComponent<LayoutElement>().ignoreLayout = true;
-        var iconRect = (RectTransform)icon.Root.transform;
-        iconRect.anchorMin = iconRect.anchorMax = new Vector2(1f, 0.5f);
-        iconRect.pivot = new Vector2(1f, 0.5f);
-        iconRect.anchoredPosition = Vector2.zero;
-        iconRect.sizeDelta = new Vector2(iconWidth, IconSize);
-        icon.Color = label.color;
-
-        // Room for the slanted left side, and some air at the screen edge.
-        var biome = copy.GetComponentInChildren<Ui_BiomeAffected>(true);
-        var padding = biome != null ? biome.GetComponent<VerticalLayoutGroup>() : null;
-        if (padding != null)
+        // Keyboard and gamepad: up from here is the game's last entry, down from it this one.
+        var above = template.GetComponent<Button>();
+        if (above != null && above.navigation.mode == Navigation.Mode.Explicit)
         {
-            padding.padding = new RectOffset(40, 30, padding.padding.top, padding.padding.bottom);
+            var down = above.navigation;
+            var own = down;
+            own.selectOnUp = above;
+            own.selectOnDown = down.selectOnDown;
+            down.selectOnDown = button;
+            above.navigation = down;
+            button.navigation = own;
         }
 
-        var button = copy.AddComponent<Button>();
-        button.transition = Selectable.Transition.None;
-        button.targetGraphic = biome != null ? biome.GetComponent<Graphic>() : label;
-        button.onClick.AddListener(() =>
-        {
-            Play(sounds?.clickSound);
-            menu.SwitchToScreen(ScreenType);
-        });
+        return manager;
+    }
 
-        var tab = copy.AddComponent<MenuTab>();
-        tab.Initialize(padding, biome, () => Play(sounds?.hoverSound));
-        copy.SetActive(menu.ActiveScreen == MainMenuScreenType.NavigationBar);
-        return tab;
+    /// <summary>
+    /// The navigation list with one entry more: its column stands in the middle between the logo and the icon row,
+    /// with equal room above and below; on a low screen all entries get a little lower instead of crowding the icons.
+    /// </summary>
+    private void AlignNavigation()
+    {
+        if (navigationList == null || navigationContent == null)
+        {
+            return;
+        }
+
+        var height = navigationList.rect.height;
+        var entries = navigationContent.Cast<Transform>()
+            .Where(t => t.gameObject.activeSelf && t.GetComponent<LayoutElement>() is not { ignoreLayout: true })
+            .ToList();
+        var key = new Vector2(height, entries.Count);
+        if (height <= 0f || key == navigationAligned)
+        {
+            return;
+        }
+
+        navigationAligned = key;
+        var buttons = entries.Where(t => t.GetComponent<ButtonManager>() != null).Select(t => t.GetComponent<LayoutElement>()).Where(e => e != null).ToList();
+        var others = entries.Where(t => t.GetComponent<ButtonManager>() == null).Sum(t => LayoutUtility.GetPreferredHeight((RectTransform)t));
+        var spacing = navigationContent.GetComponent<VerticalLayoutGroup>()?.spacing ?? 0f;
+        var room = height - 2f * NavigationMinGap - others - spacing * Math.Max(0, entries.Count - 1);
+        var entryHeight = buttons.Count == 0 ? navigationEntryHeight
+            : Mathf.Clamp(Mathf.Floor(room / buttons.Count), NavigationMinEntryHeight, navigationEntryHeight);
+        foreach (var element in buttons)
+        {
+            element.preferredHeight = entryHeight;
+        }
+
+        // Centred in the whole list area (the game keeps a gap above and lets the column hang down from it).
+        navigationContent.anchorMin = new Vector2(navigationContent.anchorMin.x, 0f);
+        navigationContent.anchorMax = new Vector2(navigationContent.anchorMax.x, 1f);
+        navigationContent.pivot = new Vector2(navigationContent.pivot.x, 0.5f);
+        navigationContent.anchoredPosition = new Vector2(navigationContent.anchoredPosition.x, 0f);
+        LayoutRebuilder.MarkLayoutForRebuild(navigationContent);
     }
 
     /// <summary>
@@ -443,7 +548,7 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
         }
     }
 
-    /// <summary>The status lines stand right above the tab, right-aligned with it, on the start screen only.</summary>
+    /// <summary>The status lines stand at the bottom right above the bug report button, on the start screen only.</summary>
     private void ShowStatus(bool onStart)
     {
         if (status == null)
@@ -464,10 +569,9 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
             return;
         }
 
-        var tab = (RectTransform)entry!.transform;
         var rect = (RectTransform)status.transform;
         rect.sizeDelta = new Vector2(rect.sizeDelta.x, Mathf.Ceil(status.preferredHeight));
-        rect.anchoredPosition = new Vector2(-StatusInset, tab.anchoredPosition.y + tab.rect.height + StatusGap);
+        rect.anchoredPosition = new Vector2(-StatusInset, StatusBottom);
     }
 
     /// <summary>The note stands on the board only: once any menu screen opens, it gives way.</summary>
@@ -537,16 +641,20 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
                     templates!.Description(parent, text.Text);
                     break;
                 case MenuText text:
-                    templates!.Text(parent, text.Text, text.Kind);
+                    if (templates!.Text(parent, text.Text, text.Kind, text.Click) is { } textButton)
+                    {
+                        selectables.Add(textButton);
+                    }
+
                     break;
-                case MenuSeat seat:
-                    templates!.Seat(parent, seat);
+                case MenuSeat seat when templates!.Seat(parent, seat) is { } clickable:
+                    selectables.Add(clickable);
                     break;
                 case MenuCard[] cards:
                     templates!.Cards(parent, cards);
                     break;
-                case MenuModeTab[] tabs:
-                    selectables.AddRange(templates!.ModeTabs(parent, tabs));
+                case MenuTabs tabs:
+                    selectables.AddRange(templates!.Tabs(parent, tabs));
                     break;
                 case MenuRuleColumn[] columns:
                     selectables.AddRange(templates!.Rules(parent, columns));
@@ -570,13 +678,23 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
 
         // Gamepad and keyboard start on the first button, as on the game's own screens.
         screen.defaultSelectable = first;
-        var again = selectedBefore >= 0 && selectedBefore < selectables.Count && selectables[selectedBefore].interactable ? selectables[selectedBefore] : null;
+        // Only for keyboard and gamepad: with the mouse a part selected again would stay lit as if pointed at.
+        var again = !UsesPointer && selectedBefore >= 0 && selectedBefore < selectables.Count && selectables[selectedBefore].interactable
+            ? selectables[selectedBefore]
+            : null;
         drawn = selectables;
-        if (IsOpen && (again ?? first) is { } target)
+        if (IsOpen && (again ?? (UsesPointer ? null : first)) is { } target)
         {
             target.Select();
         }
     }
+
+    /// <summary>
+    /// The player uses mouse and keyboard: no button is picked for them, a selected button would look pointed at
+    /// (lit) and stay so when the pointer leaves. Gamepad players start on the first button.
+    /// </summary>
+    private static bool UsesPointer =>
+        InputManager.Instance != null && InputManager.Instance.CurrentInputDevice == Dorfromantik.InputDevice.MouseKeyboard;
 
     /// <summary>Which of the parts drawn last has the keyboard's or gamepad's selection; -1 for none.</summary>
     private int SelectedIndex(Transform parent)
@@ -634,6 +752,13 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
         /// mode's icon, its section strip ("Save games") and its text; optional, the news screen's stand in.
         /// </summary>
         private GameObject? pageTitle;
+
+        private const float TitleShadowHeight = 34f;
+
+        /// <summary>From the title's band to the first line of the page, as in the game's scrolling list (30).</summary>
+        private const float TitleShadowGap = 30f;
+
+        private const float TitleShadowAlpha = 0.28f;
         private GameObject? description;
         private GameObject? sectionHeading;
         private GameObject? pageText;
@@ -742,8 +867,62 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
 
             var copy = Place(pageTitle, parent);
             var label = copy.GetComponent<TextMeshProUGUI>();
-            FixHeight(copy, Mathf.Max(label.rectTransform.sizeDelta.y, label.fontSize * 1.36f));
+            var height = Mathf.Max(label.rectTransform.sizeDelta.y, label.fontSize * 1.36f);
             label.text = title;
+            if (titleShadow == null)
+            {
+                FixHeight(copy, height);
+                return;
+            }
+
+            // As on the game's save game pages: the title stands on a band that casts a soft shadow across the
+            // whole screen, and the page begins a little below it.
+            FixHeight(copy, height + TitleShadowGap);
+            var padding = parent.GetComponent<VerticalLayoutGroup>()?.padding;
+            var shadow = new GameObject("Title_Shadow", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            shadow.transform.SetParent(copy.transform, false);
+            shadow.GetComponent<LayoutElement>().ignoreLayout = true;
+            var rect = (RectTransform)shadow.transform;
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.offsetMin = new Vector2(-(padding?.left ?? 0), -height - TitleShadowHeight);
+            rect.offsetMax = new Vector2(padding?.right ?? 0, -height);
+
+            // The gradient is dark at its bottom edge; turned over, it is dark right under the title.
+            rect.localScale = new Vector3(1f, -1f, 1f);
+            var image = shadow.GetComponent<Image>();
+            image.sprite = titleShadow;
+            image.type = Image.Type.Simple;
+            image.color = new Color(0f, 0f, 0f, TitleShadowAlpha);
+            image.raycastTarget = false;
+        }
+
+        /// <summary>
+        /// A line of text as a button: the pointer counts over its words only (not the empty width beside them), and
+        /// they turn pale under it.
+        /// </summary>
+        private Button TextButton(TextMeshProUGUI label, Action click)
+        {
+            var size = label.GetPreferredValues(label.text);
+            var hit = new GameObject("Text_Hit", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            hit.transform.SetParent(label.transform, false);
+            hit.GetComponent<LayoutElement>().ignoreLayout = true;
+            var rect = (RectTransform)hit.transform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = new Vector2(size.x, size.y);
+            hit.GetComponent<Image>().color = Color.clear;
+
+            var button = hit.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.onClick.AddListener(() =>
+            {
+                PlayClick();
+                click();
+            });
+            hit.AddComponent<TextButtonLook>().Initialize(label, PlayHover);
+            return button;
         }
 
         /// <summary>What the page is for, with the two figures where a game mode shows its icon.</summary>
@@ -905,7 +1084,8 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
             row.GetComponentInChildren<TextMeshProUGUI>(true).text = title;
         }
 
-        public void Text(Transform parent, string content, MenuTextKind kind)
+        /// <summary>A line of the page's text; with a click its words are a button (returned).</summary>
+        public Button? Text(Transform parent, string content, MenuTextKind kind, Action? click = null)
         {
             var copy = Place(pageText ?? text, parent);
             FixHeight(copy, -1f);
@@ -920,6 +1100,7 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
             }
 
             label.color = Color.white;
+            return click != null ? TextButton(label, click) : null;
         }
 
         /// <summary>
@@ -967,7 +1148,8 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
             return label;
         }
 
-        public void Seat(Transform parent, MenuSeat seat)
+        /// <summary>A player's row like a leaderboard row; a button (returned) when the seat has a click.</summary>
+        public Button? Seat(Transform parent, MenuSeat seat)
         {
             var row = Place(this.seat, parent);
             FixHeight(row, 70f);
@@ -988,10 +1170,27 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
             icon.Color = new Color(1f, 1f, 1f, alpha);
 
             // The row of the local player stands out the way the player's own leaderboard row does.
+            var resting = seat.IsLocal ? entry.currentUserColorModifier : entry.defaultColorModifier;
             if (entry.biomeAffectedUi != null)
             {
-                entry.biomeAffectedUi.ApplyNewColorModifier(seat.IsLocal ? entry.currentUserColorModifier : entry.defaultColorModifier);
+                entry.biomeAffectedUi.ApplyNewColorModifier(resting);
             }
+
+            if (seat.Click == null)
+            {
+                return null;
+            }
+
+            var button = row.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            var click = seat.Click;
+            button.onClick.AddListener(() =>
+            {
+                PlayClick();
+                click();
+            });
+            row.AddComponent<RowLook>().Initialize(entry.biomeAffectedUi, resting, entry.currentUserColorModifier, PlayHover);
+            return button;
         }
 
         public List<Button> ButtonRow(Transform parent, PanelButton[] buttons)

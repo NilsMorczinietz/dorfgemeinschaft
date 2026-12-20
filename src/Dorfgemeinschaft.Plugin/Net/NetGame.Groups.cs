@@ -39,7 +39,10 @@ internal sealed partial class NetGame
     private float membersCheckedAt = -100f;
     private float settingsShownAt = -100f;
     private int placementsRecorded = -1;
-    private int membersSeen = -1;
+    private string membersSeen = string.Empty;
+
+    /// <summary>This player's key, as the groups name it.</summary>
+    private string ownKey = string.Empty;
     private bool startRequested;
     private bool presetApplied;
     private bool groupGameStarted;
@@ -151,8 +154,6 @@ internal sealed partial class NetGame
     /// <summary>The game's state for a new player, for "x of n unlocked".</summary>
     public static GroupProgress NewPlayerProgress => ProgressBridge.Baseline ?? GroupProgress.Empty;
 
-    GroupProgress ILobbyView.Everything => NewPlayerProgress;
-
     /// <summary>Saved placements placed again so far and in all, while a continued game is being restored.</summary>
     public (int Done, int Total)? Restoring
     {
@@ -188,13 +189,67 @@ internal sealed partial class NetGame
         }
     }
 
-    /// <summary>Host in the lobby: the next group in line (or a new one).</summary>
-    public void ChangeGroup()
+    /// <summary>The save game whose players the screen lists: the table's on the host, what the host sent on a guest.</summary>
+    private Group? MembersGroup => host != null
+        ? (InLobby ? desk.Selected : desk.Current ?? desk.Selected)
+        : InLobby ? client?.Offer?.Group : desk.Current ?? client?.Offer?.Group;
+
+    /// <summary>
+    /// The players of the table's save game as the screen lists them: who sits at the table (newcomers included), who
+    /// is away; removed players are not listed.
+    /// </summary>
+    public IReadOnlyList<MemberView> Members => MemberView.List(MembersGroup, Seats, LocalPlayer, seat => host?.KeyOf(seat), ownKey);
+
+    /// <summary>Host: may take players out of the save game (not while the game is being set up).</summary>
+    public bool CanManageMembers => host != null && !finished && MembersGroup != null && (InLobby || IsPlaying) && !startRequested;
+
+    /// <summary>Host: the save game says the host was removed from it (by another player, in a copy taken in): no game can start.</summary>
+    public bool SelfRemoved => host != null && MembersGroup is { } group && group.IsRemoved(ownKey);
+
+    /// <summary>Host: takes this player's right to sit down; whoever sits at the table with it is sent away at once.</summary>
+    public void RemoveMember(string key)
     {
-        if (host != null && host.State == HostState.Lobby && !startRequested)
+        var group = MembersGroup;
+        if (!CanManageMembers || group == null || string.IsNullOrEmpty(key) || key == ownKey)
         {
-            desk.SelectNext(PresentKeys());
+            return;
         }
+
+        var seat = host!.SeatOf(key);
+        var name = seat is { } index ? Seats.FirstOrDefault(s => s.Index == index).Name : group.Members.FirstOrDefault(m => m.Key == key)?.Name ?? string.Empty;
+        if (!desk.ChangeMember(group.Id, key, name ?? string.Empty, removed: true, Now()))
+        {
+            return;
+        }
+
+        Plugin.Log.LogInfo($"Groups: removed: {name}.");
+        if (seat is { } sent)
+        {
+            host.SendAway(sent);
+        }
+
+        // In a running game the others learn it right away (the lobby offers the changed group anyway).
+        if (!InLobby && desk.Current is { } current && current.Id == group.Id)
+        {
+            host.UpdateMembers(current.Members);
+        }
+
+        SaveGroups(force: true);
+    }
+
+    /// <summary>Host in the lobby: may rename the table's save game (the guests see it with the next offer).</summary>
+    public bool CanRenameGroup => host != null && !finished && InLobby && !startRequested && desk.Selected != null && !SelfRemoved;
+
+    /// <summary>Host: renames the table's save game; every copy takes the newer name when the next game starts.</summary>
+    public void RenameGroup(string? title)
+    {
+        if (!CanRenameGroup || desk.Selected is not { } group || !desk.Rename(group.Id, title, Now()))
+        {
+            return;
+        }
+
+        Plugin.Log.LogInfo("Groups: renamed the save game.");
+        SaveGroups(force: true);
     }
 
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -202,6 +257,7 @@ internal sealed partial class NetGame
     private void OpenGroups(SessionIdentity identity)
     {
         store = new GroupStore(setup.GroupDirectory);
+        ownKey = identity.PlayerKey;
         desk = new GroupDesk(store.LoadAll(), identity.PlayerKey);
         adapter.Starting += OnGameStarting;
         if (client != null)
@@ -275,6 +331,11 @@ internal sealed partial class NetGame
             Plugin.Log.LogInfo($"Lobby: the next game is {settings.Describe()}.");
         }
 
+        if (startRequested && SelfRemoved)
+        {
+            startRequested = false;
+        }
+
         if (startRequested && CanStartGame && session.GroupsSettled)
         {
             BeginHostGame(session);
@@ -342,7 +403,7 @@ internal sealed partial class NetGame
         startedUnlocks = start.Unlocks;
         startedPlan ??= client.Offer?.Plan ?? (start.MovesToRestore > 0 ? GroupPlan.Continue : GroupPlan.NewGame);
         placementsRecorded = -1;
-        membersSeen = -1;
+        membersSeen = string.Empty;
         SaveGroups(force: true);
     }
 
@@ -371,16 +432,18 @@ internal sealed partial class NetGame
             membersCheckedAt = realtime;
             var present = PresentMembers(Now());
             var group = desk.Current;
-            if (present.Any(m => !group.IsMember(m.Key)))
+            var newcomers = present.Where(m => !group.IsMember(m.Key) && !group.IsRemoved(m.Key)).ToList();
+            if (newcomers.Count > 0)
             {
-                desk.UpdateMembers(present);
+                desk.UpdateMembers(newcomers);
                 host.UpdateMembers(desk.Current!.Members);
-                Plugin.Log.LogInfo($"Groups: {string.Join(", ", present.Where(m => !group.IsMember(m.Key)).Select(m => m.Name))} joined the group.");
+                Plugin.Log.LogInfo($"Groups: {string.Join(", ", newcomers.Select(m => m.Name))} joined the group.");
             }
         }
-        else if (client?.Start is { } start && start.Group.Members.Count != membersSeen)
+        else if (client?.Start is { } start && MembersSignature(start.Group) != membersSeen)
         {
-            membersSeen = start.Group.Members.Count;
+            // New players, and players a host removed or let in again.
+            membersSeen = MembersSignature(start.Group);
             desk.UpdateMembers(start.Group.Members);
         }
 
@@ -454,7 +517,7 @@ internal sealed partial class NetGame
     {
         var group = desk?.Current;
         var everything = NewPlayerProgress;
-        yield return "group: " + (group == null ? "-" : group.Id.ToString("N", CultureInfo.InvariantCulture) + ", " + group.Members.Count.ToString(CultureInfo.InvariantCulture) + " members");
+        yield return "group: " + (group == null ? "-" : group.Id.ToString("N", CultureInfo.InvariantCulture) + ", " + group.ActiveMembers.Count.ToString(CultureInfo.InvariantCulture) + " members");
         yield return "group-plan: " + (startedPlan?.ToString().ToLowerInvariant() ?? "-");
         yield return "group-title: " + (group == null || group.Title.Length == 0 ? "-" : group.Title);
         yield return "restored: " + (host?.RestoredMoves ?? client?.Start?.MovesToRestore ?? 0).ToString(CultureInfo.InvariantCulture);
@@ -463,6 +526,8 @@ internal sealed partial class NetGame
         yield return "group-open-game: " + (group?.Open == null ? "none" : group.Open.Length.ToString(CultureInfo.InvariantCulture) + " placements");
         yield return "group-games-finished: " + (group?.GamesFinished ?? 0).ToString(CultureInfo.InvariantCulture);
         yield return "group-progress: " + (group == null ? "-" : group.Progress.CompletedFrom(everything).Hash().ToString("x8", CultureInfo.InvariantCulture));
+        yield return "group-removed: " + (group == null || !group.Members.Any(m => m.Removed) ? "-"
+            : string.Join(", ", group.Members.Where(m => m.Removed).Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal)));
         yield return "group-unlocked: " + (group == null ? "-" : group.Progress.CompletedFrom(everything).UnlockedRewards.ToString(CultureInfo.InvariantCulture)
             + " of " + everything.Rewards.Count.ToString(CultureInfo.InvariantCulture));
         yield return "game-settings: " + (host?.Settings ?? client?.Settings ?? GameSettings.Classic).Describe();
@@ -484,9 +549,12 @@ internal sealed partial class NetGame
         var group = desk.Selected;
         return group == null
             ? desk.Plan.ToString()
-            : string.Join("|", desk.Plan, group.Id, group.Members.Count, group.Open?.Id, group.Open?.Length, group.Progress.Hash(), group.Closed.Count, group.GamesFinished,
-                GameHistory.Hash(group.History));
+            : string.Join("|", desk.Plan, group.Id, MembersSignature(group), group.Open?.Id, group.Open?.Length, group.Progress.Hash(), group.Closed.Count, group.GamesFinished,
+                GameHistory.Hash(group.History), group.Title, group.TitleChanged);
     }
+
+    private static string MembersSignature(Group group) =>
+        string.Join(",", group.Members.Select(m => m.Key + (m.Removed ? "-" : "+") + m.Revision.ToString(CultureInfo.InvariantCulture)));
 
     private List<string> PresentKeys() =>
         Seats.Where(s => s.Present).Select(s => host?.KeyOf(s.Index)).Where(k => k != null).Select(k => k!).ToList();
@@ -508,6 +576,6 @@ internal sealed partial class NetGame
 
     private static string Describe(Group? group, GroupPlan plan) => group == null
         ? "a new group"
-        : $"group {group.Id.ToString("N", CultureInfo.InvariantCulture).Substring(0, 8)} ({group.Members.Count} members, {plan.ToString().ToLowerInvariant()}"
+        : $"group {group.Id.ToString("N", CultureInfo.InvariantCulture).Substring(0, 8)} ({group.ActiveMembers.Count} members, {plan.ToString().ToLowerInvariant()}"
             + (plan == GroupPlan.Continue ? $" after {group.Open!.Length} placements)" : ")");
 }

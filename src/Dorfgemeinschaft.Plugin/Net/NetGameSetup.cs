@@ -66,7 +66,7 @@ internal sealed class NetGameSetup
     /// <summary>
     /// Host of a Steam table: whether a player key is one of the host's Steam friends. With it, only
     /// they and the members of the table's group may sit down (<see cref="OpenTable.Admits"/>); null lets
-    /// everyone in (direct games, tests).
+    /// everyone in (direct games, tests), except a player removed from the group.
     /// </summary>
     public Func<string, bool>? IsHostsFriend { get; set; }
 

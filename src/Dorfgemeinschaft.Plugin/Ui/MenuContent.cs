@@ -22,13 +22,16 @@ internal enum MenuTextKind
 /// <summary>One player in the list.</summary>
 internal readonly struct MenuSeat
 {
-    public MenuSeat(int index, string name, string status, bool isLocal, bool present)
+    /// <param name="index">The seat (0: the host, with the house); -1 for a player who sits nowhere.</param>
+    /// <param name="click">Null: only shown; else the row is a button (the players page).</param>
+    public MenuSeat(int index, string name, string status, bool isLocal, bool present, Action? click = null)
     {
         Index = index;
         Name = name;
         Status = status;
         IsLocal = isLocal;
         Present = present;
+        Click = click;
     }
 
     public int Index { get; }
@@ -41,6 +44,8 @@ internal readonly struct MenuSeat
     public bool IsLocal { get; }
 
     public bool Present { get; }
+
+    public Action? Click { get; }
 }
 
 /// <summary>One card in a row of cards, like the game's save games: a group, or the "+" for a new one.</summary>
@@ -72,6 +77,52 @@ internal sealed class MenuCard
     public Action? Delete { get; }
 
     public bool IsNew => Title == "+";
+}
+
+/// <summary>A page of the table reached by a tab at the right of the tab row.</summary>
+internal enum MenuPage
+{
+    /// <summary>The save game's players (two figures).</summary>
+    Members,
+
+    /// <summary>The save game's history (the game's statistics icon).</summary>
+    History,
+}
+
+/// <summary>A tab at the right of the tab row: the page's icon; outlined while its page is open.</summary>
+internal sealed class MenuPageTab
+{
+    public MenuPageTab(MenuPage page, string name, bool selected, Action? click)
+    {
+        Page = page;
+        Name = name;
+        Selected = selected;
+        Click = click;
+    }
+
+    public MenuPage Page { get; }
+
+    /// <summary>For the simple panel, which shows a button instead.</summary>
+    public string Name { get; }
+
+    public bool Selected { get; }
+
+    /// <summary>Null: shown faded, not to be chosen (nothing to show yet).</summary>
+    public Action? Click { get; }
+}
+
+/// <summary>The tab row over a table: the game mode tabs on the left (if any), the table's pages on the right.</summary>
+internal sealed class MenuTabs
+{
+    public MenuTabs(MenuModeTab[] modes, MenuPageTab[] pages)
+    {
+        Modes = modes;
+        Pages = pages;
+    }
+
+    public MenuModeTab[] Modes { get; }
+
+    public MenuPageTab[] Pages { get; }
 }
 
 /// <summary>One of the game mode tabs over the lobby, like the tabs over the game's own mode pages.</summary>
@@ -178,7 +229,8 @@ internal sealed class MenuContent
     /// <summary>A strip over a section, like the game's "Save games".</summary>
     public void Heading(string text) => items.Add(new MenuHeading(text, isTitle: false));
 
-    public void Text(string text, MenuTextKind kind = MenuTextKind.Body) => items.Add(new MenuText(text, kind));
+    /// <summary>A line of text; with a click its words are a button (pale under the pointer).</summary>
+    public void Text(string text, MenuTextKind kind = MenuTextKind.Body, Action? click = null) => items.Add(new MenuText(text, kind, click));
 
     public void Seat(MenuSeat seat) => items.Add(seat);
 
@@ -192,7 +244,7 @@ internal sealed class MenuContent
     public void Buttons(params PanelButton[] buttons) => items.Add(buttons);
 
     /// <summary>The game mode tabs, in a row like over the game's own mode pages.</summary>
-    public void ModeTabs(params MenuModeTab[] tabs) => items.Add(tabs);
+    public void Tabs(MenuTabs tabs) => items.Add(tabs);
 
     /// <summary>Rules with the game's sliders, in columns side by side.</summary>
     public void Rules(params MenuRuleColumn[] columns) => items.Add(columns);
@@ -211,11 +263,11 @@ internal sealed class MenuContent
                     text.Append(heading.IsTitle ? "TT|" : "H|").Append(heading.Text);
                     break;
                 case MenuText line:
-                    text.Append("T|").Append((int)line.Kind).Append('|').Append(line.Text);
+                    text.Append("T|").Append((int)line.Kind).Append(line.Click != null ? "+" : "-").Append('|').Append(line.Text);
                     break;
                 case MenuSeat seat:
                     text.Append("S|").Append(seat.Index.ToString(CultureInfo.InvariantCulture)).Append('|').Append(seat.Name).Append('|')
-                        .Append(seat.Status).Append('|').Append(seat.IsLocal).Append('|').Append(seat.Present);
+                        .Append(seat.Status).Append('|').Append(seat.IsLocal).Append('|').Append(seat.Present).Append('|').Append(seat.Click != null);
                     break;
                 case MenuCard[] cards:
                     text.Append('C');
@@ -226,11 +278,17 @@ internal sealed class MenuContent
                     }
 
                     break;
-                case MenuModeTab[] tabs:
+                case MenuTabs tabs:
                     text.Append('M');
-                    foreach (var tab in tabs)
+                    foreach (var tab in tabs.Modes)
                     {
                         text.Append('|').Append((int)tab.Mode).Append(tab.Selected ? "*" : ".").Append(tab.Click != null ? "+" : "-");
+                    }
+
+                    foreach (var page in tabs.Pages)
+                    {
+                        text.Append("|p").Append((int)page.Page)
+                            .Append(page.Selected ? "*" : ".").Append(page.Click != null ? "+" : "-");
                     }
 
                     break;
@@ -284,13 +342,17 @@ internal readonly struct MenuHeading
 
 internal readonly struct MenuText
 {
-    public MenuText(string text, MenuTextKind kind)
+    public MenuText(string text, MenuTextKind kind, Action? click = null)
     {
         Text = text;
         Kind = kind;
+        Click = click;
     }
 
     public string Text { get; }
 
     public MenuTextKind Kind { get; }
+
+    /// <summary>A line that can be clicked (the save game's name, to rename it); null for a plain one.</summary>
+    public Action? Click { get; }
 }

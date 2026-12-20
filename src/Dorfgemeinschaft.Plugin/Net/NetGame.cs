@@ -21,7 +21,7 @@ namespace Dorfgemeinschaft.Plugin.Net;
 /// turns and report the outcome to a result file. One game at a time; the object removes itself
 /// when the game has ended.
 /// </summary>
-internal sealed partial class NetGame : MonoBehaviour, ILobbyView
+internal sealed partial class NetGame : MonoBehaviour
 {
     /// <summary>A bot run that makes no progress for this long has failed.</summary>
     private const float StallTimeoutSeconds = 180f;
@@ -63,11 +63,20 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
     private int rejectedMoves;
     private int progressMark = -1;
     private float lastProgress;
+
+    /// <summary>When this client last had several confirmed placements waiting (the host restoring a game, say).</summary>
+    private float lastBacklog = float.NegativeInfinity;
+
+    /// <summary>How long a client keeps hurrying after its backlog: the host's restored placements come in bursts.</summary>
+    private const float BacklogHurrySeconds = 1f;
     private float closingSince = -1f;
     private int playersAtStart;
     private int playersAtEnd;
     private string status = string.Empty;
     private bool finished;
+
+    /// <summary>Test runs: the player on seat 1 was removed on purpose (<see cref="InjectedFault.Remove"/>).</summary>
+    private bool removedOnPurpose;
     private bool screenshotTaken;
     private string turnLock = "not checked";
     private (bool Visible, int Q, int R, int Rotation) sentPreview;
@@ -132,24 +141,11 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
     /// <summary>Everyone at the table in turn order.</summary>
     public IReadOnlyList<PlayerSeat> Seats => host?.Seats ?? client?.Seats ?? Array.Empty<PlayerSeat>();
 
-    /// <summary>True when somebody left the running game and their seat can be taken again.</summary>
-    public bool HasFreeSeat
-    {
-        get
-        {
-            foreach (var seat in Seats)
-            {
-                if (!seat.Present)
-                {
-                    return true;
-                }
-            }
+    /// <summary>True when someone can still sit down in the running game: on a seat somebody left, or on a new one while the table has room.</summary>
+    public bool HasFreeSeat => Seats.Count < setup.MaxPlayers || Seats.Any(s => !s.Present);
 
-            return false;
-        }
-    }
-
-    public bool CanStartGame => host != null && host.State == HostState.Lobby && host.PlayerCount >= 2;
+    /// <summary>Host in the lobby: a game may begin with the host alone; friends can join it later.</summary>
+    public bool CanStartGame => host != null && host.State == HostState.Lobby && host.PlayerCount >= 1;
 
     /// <summary>Where the player on turn, if it is someone else, holds the tile.</summary>
     public PlayerPreview? RemotePreview => IsCatchingUp ? null : host?.RemotePreview ?? client?.RemotePreview;
@@ -272,11 +268,10 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
             // Over Steam a player is known by their Steam ID; locally by their name.
             Func<int, string?>? peerKey = transport is Steam.SteamTransport steam ? steam.KeyOf : null;
             host = new HostSession(transport, game, identity, log, setup.MaxPlayers, peerKey: peerKey);
-            if (setup.IsHostsFriend is { } isHostsFriend)
-            {
-                // Asked at every hello: the group is chosen (and its members known) only once the lobby is open.
-                host.Admits = key => OpenTable.Admits(key, desk.Current ?? LobbyGroup, isHostsFriend);
-            }
+            // Asked at every hello: the group is chosen (and its members known) only once the lobby is open.
+            // Direct games (tests) let everyone in, except who a host removed from the group.
+            var isHostsFriend = setup.IsHostsFriend ?? (_ => true);
+            host.Admits = key => OpenTable.Admits(key, desk.Current ?? LobbyGroup, isHostsFriend);
         }
         else
         {
@@ -309,6 +304,15 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
             }
 
             KeepRunningInBackground();
+            // Known placements in a row: the host restoring a continued game, a client following it or catching up.
+            var queued = client?.QueuedPlacements ?? 0;
+            if (queued > 1)
+            {
+                lastBacklog = Time.realtimeSinceStartup;
+            }
+
+            adapter.Hurry = host?.IsRestoring == true
+                || (client != null && (client.IsCatchingUp || (queued > 0 && Time.realtimeSinceStartup - lastBacklog < BacklogHurrySeconds)));
             adapter.Tick();
             if (host != null)
             {
@@ -358,6 +362,19 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
         }
     }
 
+    /// <summary>Test runs, host: removes the player on seat 1 from the group once enough placements are on the board.</summary>
+    private void RemoveOnPurpose(int placements)
+    {
+        if (setup.Fault != InjectedFault.Remove || removedOnPurpose || placements < setup.FaultAt || !IsPlaying || host?.KeyOf(1) is not { } key)
+        {
+            return;
+        }
+
+        removedOnPurpose = true;
+        Plugin.Log.LogWarning($"Net: test fault, removing player 2 from the group after {placements} placements.");
+        RemoveMember(key);
+    }
+
     /// <summary>Test runs: leaves on purpose once enough placements are on the board.</summary>
     private bool LeaveOnPurpose(int placements)
     {
@@ -378,6 +395,7 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
             ? $"{Players(session.PlayerCount)} · {Turn(session.IsLocalTurn, session.CurrentPlayer)}"
             : $"host · {session.State} · {Players(session.PlayerCount)}";
 
+        RemoveOnPurpose(session.PlacementsConfirmed);
         if (LeaveOnPurpose(session.PlacementsConfirmed))
         {
             return;
@@ -465,6 +483,9 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
                 return;
             case ClientState.Rejected when session.Rejection?.Reason == RejectReason.GameKeepsDiverging:
                 Finish(false, "this game kept drifting from the host's and was removed", GameOutcome.Of(OutcomeKind.KeptDrifting));
+                return;
+            case ClientState.Rejected when session.Rejection?.Reason == RejectReason.Removed:
+                Finish(false, "removed from the save game by the host", GameOutcome.Rejected(RejectReason.Removed, string.Empty));
                 return;
             case ClientState.Rejected:
                 var reason = session.Rejection?.Reason ?? default;
@@ -888,6 +909,7 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
         transport?.Dispose();
         transport = null;
         RestoreRunInBackground();
+        adapter.EndHurry();
 
         var placements = host?.PlacementsConfirmed ?? client?.PlacementsApplied ?? 0;
         var recordingPath = recorder.CurrentPath;
@@ -990,6 +1012,7 @@ internal sealed partial class NetGame : MonoBehaviour, ILobbyView
         }
 
         RestoreRunInBackground();
+        adapter?.EndHurry();
         UndoButton.Restore();
         Ui.TileBacks.RemoveAll();
         transport?.Dispose();

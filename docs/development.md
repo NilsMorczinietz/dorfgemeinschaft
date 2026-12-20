@@ -51,7 +51,6 @@ and game settings). Never start a test while you play.
 | `tools/net-test.sh [seed] [moves] [players] [scenario]` | Two to four instances play a game over `127.0.0.1`; boards and recordings must match byte for byte. Scenarios `leave`, `rejoin`, `host-crash` and `desync` break something on purpose and check the recovery |
 | `tools/group-test.sh [seed]` | Seven evenings of one group in changing line-ups: continue with others, take in newcomers, merge copies, unlocks across games |
 | `tools/steam-probe.sh` | Checks the Steam integration with one account: bindings, callbacks, lobby data, a message to oneself, a lobby hosted from the menu |
-| `tools/menu-gallery.sh` | Photographs every state of the multiplayer screen with made-up tables (`BepInEx/Dorfgemeinschaft/gallery/`) |
 | `tools/update-test.sh` | The whole update path: installs the package, serves a signed test release on `127.0.0.1`, lets the mod press its own update button, then restores everything |
 | `tools/ui-dump.sh` | Writes the game's interface tree (layout, fonts, colours) to `ui-dump.txt` |
 
@@ -81,14 +80,14 @@ installer test into a throw-away copy of the game is described in [Releasing](RE
 ```bash
 python3 -I tools/make-tile-back.py src/Dorfgemeinschaft.Plugin/Resources   # back of the face-down tiles
 python3 tools/make-github-icon.py                                          # GitHub button (Pillow + Inkscape)
-python3 -I tools/make-readme-images.py <gallery> <net-results> <installer-previews>   # docs/images
+python3 -I tools/make-readme-images.py <net-results> <installer-previews>   # docs/images
 ```
 
-The README pictures come from a German menu gallery at the game's native resolution
-(`UI_LANGUAGE=German tools/menu-gallery.sh`), a four-player game
+The README pictures of the game come from a four-player game
 (`UI_LANGUAGE=German WINDOW=1920x1200 NAMES="anna ben carl dora" tools/net-test.sh 1001 24 4`) and the installer's
 `-UiPreview`. The script sets them in a window frame with a soft shadow on a transparent background (WebP), uncut in the screen's
-aspect ratio (16:10); banner and social preview are own artwork.
+aspect ratio (16:10); banner and social preview are own artwork. The menu pictures (groups, lobby, rules, history,
+players, start screen, unlocks) are kept as they are; the script no longer makes them.
 
 ## Project rules
 

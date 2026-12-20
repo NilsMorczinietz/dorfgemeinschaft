@@ -58,21 +58,22 @@ SPIELEN
 -------
 Gastgeber:
 1. Dorfromantik aus Steam starten (oder über "Dorfromantik - Mehrspieler").
-2. Im Hauptmenü am rechten Rand "Mehrspieler" wählen.
-3. Eine Gruppe anklicken (oder mit "+" eine neue gründen), dann
+2. Im Hauptmenü links "Mehrspieler" wählen.
+3. Einen Spielstand anklicken (oder mit "+" einen neuen anlegen), dann
    "Freunde einladen" (Steam-Overlay) und Freunde wählen.
 4. Oben mit den Reitern den Modus wählen: Klassisch, Schnell, Schwierig
    oder Eigener Modus (mit den zwölf Reglern des Spiels). Alle sehen die
    Wahl sofort; eine offene Partie behält ihren Modus.
-5. Sind alle da: "Spiel starten" (bzw. "Weiterspielen" oder "Neue Partie").
+5. "Spiel starten" (bzw. "Weiterspielen" oder "Neue Partie"), auch allein:
+   Freunde kommen während der Partie noch dazu, bis vier am Tisch sitzen.
 
 Eingeladene:
 - Einladung in Steam annehmen, während das Spiel geschlossen ist; es startet
   dann von selbst im Mehrspielermodus. Läuft das Spiel schon, muss es im
   Mehrspielermodus gestartet worden sein (aus Steam mit der Startoption oder
   über die Verknüpfung "Dorfromantik - Mehrspieler").
-- Mitglieder einer Gruppe brauchen keine Einladung: Steht auf ihrer Karte
-  "Offen bei ...", genügt ein Klick darauf.
+- Mitspieler eines Spielstands brauchen keine Einladung: Steht auf seiner
+  Karte "Offen bei ...", genügt ein Klick darauf.
 
 Im Spiel:
 - Wer dran ist, legt; die anderen sehen das Plättchen live mitwandern.
@@ -83,25 +84,30 @@ Im Spiel:
 - Gelegt ist gelegt: Rückgängig gibt es im Mehrspieler nicht.
 - Wer die Verbindung verliert, kann wieder eingeladen werden und holt auf.
 
-Gruppen:
-Jede Runde aus Freunden ist eine Gruppe mit eigenem Fortschritt. Auf dem
-Mehrspieler-Bildschirm stehen die Gruppen als Karten: "+" gründet eine neue
-(mit Namen), ein Klick auf eine Karte eröffnet mit ihr. Die Karte zeigt das
-Brett der letzten Partie. Was ihr gemeinsam freischaltet, wirkt wie im
-Einzelspiel sofort, schon in derselben Partie, und gilt für alle in der
-Gruppe. Eine offene Partie lässt sich an einem anderen Abend fortsetzen, auch
-wenn jemand fehlt oder neu dazukommt. In der Lobby zeigt "Freischaltungen"
-(bzw. der Bildschirm "Belohnungen") den Stand der gewählten Gruppe,
-"Verlauf" alle Partien der Gruppe mit Modus, Punkten und dem Anteil jedes
-Spielers.
+Spielstände:
+Jede gemeinsame Landschaft gehört zu einem Spielstand, wie im Einzelspiel.
+Ein Spielstand merkt sich seine Mitspieler (beliebig viele; bis zu vier
+spielen gleichzeitig), seine Freischaltungen, die offene Partie und den
+Verlauf aller Partien. Auf dem Mehrspieler-Bildschirm stehen die Spielstände
+als Karten: "+" legt einen neuen an (mit Namen), ein Klick auf eine Karte
+eröffnet den Tisch. Was ihr freischaltet, wirkt wie im Einzelspiel sofort,
+schon in derselben Partie. Eine offene Partie lässt sich an einem anderen
+Abend fortsetzen, auch wenn jemand fehlt oder neu dazukommt.
 
-An einen Tisch kommen nur Mitglieder der Gruppe und Steam-Freunde des Hosts.
+Am Tisch öffnen die zwei Reiter oben rechts "Mitspieler" (alle des
+Spielstands) und "Verlauf" (alle Partien mit Modus, Punkten und dem Anteil
+jedes Spielers). Der Host kann bei den Mitspielern jemanden entfernen (wer
+gerade am Tisch sitzt, muss sofort gehen); wer entfernt ist, kann diesem
+Spielstand nicht mehr beitreten.
+
+An einen Tisch kommen nur Mitspieler des Spielstands und Steam-Freunde des
+Hosts, nie jemand, der entfernt wurde.
 
 Die Partie beginnt erst, wenn der Host sie startet. Solange zeigt das Brett
 einen Hinweis; allein spielen geht nach "Lobby verlassen".
 
 Ohne die Startoption gestartet bleibt Dorfromantik wie gewohnt. Der
-Mehrspielermodus läuft auf einem eigenen Profil: eure Spielstände,
+Mehrspielermodus läuft auf einem eigenen Profil: eure normalen Spielstände,
 Freischaltungen, Erfolge und Bestenlisten bleiben unberührt.
 
 
@@ -111,7 +117,8 @@ Alle Mitspieler brauchen dieselbe Version. Ist eine neue erschienen, zeigt der
 Mehrspieler-Bildschirm das an; "Jetzt aktualisieren" lädt sie, prüft sie
 (Signatur des Projekts und Prüfsumme), installiert sie und startet das Spiel
 neu. Bis dahin lassen sich keine Spiele eröffnen oder beitreten. Von Hand: neue
-Version entpacken und deren "Install.cmd" starten. Gruppen bleiben erhalten.
+Version entpacken und deren "Install.cmd" starten. Spielstände bleiben
+erhalten.
 
 Die Mod fragt dafür im Mehrspielermodus bei GitHub nach der neuesten Version
 (zwei kleine Textdateien). Abschalten: Check = false unter [Updates] in
@@ -123,7 +130,7 @@ ENTFERNEN
 "Uninstall.cmd" doppelklicken und "Entfernen" wählen. Die Mod, die
 Verknüpfungen und die Startoption in Steam verschwinden; BepInEx ebenfalls,
 wenn dieser Installer es eingerichtet hat und keine andere Mod es nutzt. Der
-Gruppenfortschritt wird nach
+Fortschritt der Mehrspieler-Spielstände wird nach
 %LOCALAPPDATA%\Dorfgemeinschaft\saved-groups gesichert und bei der nächsten
 Installation wiederhergestellt.
 

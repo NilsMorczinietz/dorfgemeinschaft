@@ -199,6 +199,46 @@ public sealed class GroupDesk
         }
     }
 
+    /// <summary>
+    /// Host: takes the right to sit down from a player of this group (<paramref name="removed"/>), or gives it back.
+    /// Never the host's own; <paramref name="name"/> names a player who is not a member yet (sitting at the table).
+    /// </summary>
+    /// <returns>True when the group changed (saved, and shown to the others).</returns>
+    public bool ChangeMember(Guid groupId, string key, string name, bool removed, long now)
+    {
+        if (key == null || key == ownKey || !groups.TryGetValue(groupId, out var group))
+        {
+            return false;
+        }
+
+        var changedGroup = removed ? group.Remove(key, name ?? string.Empty, now) : group.Readmit(key, now);
+        if (ReferenceEquals(changedGroup, group))
+        {
+            return false;
+        }
+
+        Put(changedGroup);
+        return true;
+    }
+
+    /// <summary>A player renamed the group; false when nothing changed (unknown group, empty or the same name).</summary>
+    public bool Rename(Guid groupId, string? title, long now)
+    {
+        if (!groups.TryGetValue(groupId, out var group))
+        {
+            return false;
+        }
+
+        var renamed = group.Rename(title, now);
+        if (ReferenceEquals(renamed, group))
+        {
+            return false;
+        }
+
+        Put(renamed);
+        return true;
+    }
+
     /// <summary>The game went on: saves its placements, who placed them ("" where unknown) and the progress reached so far.</summary>
     public void Progressed(IReadOnlyList<PlacementRecord> placements, IReadOnlyList<string>? placers, GroupProgress reached, long now)
     {
@@ -242,7 +282,7 @@ public sealed class GroupDesk
         public static readonly MemberComparer Instance = new MemberComparer();
 
         public bool Equals(GroupMember? x, GroupMember? y) =>
-            x != null && y != null && x.Key == y.Key && x.Name == y.Name && x.LastPlayed == y.LastPlayed;
+            x != null && x.SameAs(y);
 
         public int GetHashCode(GroupMember obj) => obj.Key.GetHashCode();
     }

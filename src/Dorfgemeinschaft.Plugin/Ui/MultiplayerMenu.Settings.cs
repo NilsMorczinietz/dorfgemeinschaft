@@ -37,9 +37,24 @@ internal sealed partial class MultiplayerMenu
 
         private const float RuleStripGap = 6f;
 
+        /// <summary>A page tab is this much narrower than a mode tab, so the two groups stand visibly apart.</summary>
+        private const float PageTabNarrowing = 20f;
+
+        private const float PageIconSize = 46f;
+
+        /// <summary>The statistics icon is drawn in a hexagon: a little larger than the figures to look as big.</summary>
+        private const float PageStatsSize = 60f;
+
         private readonly Dictionary<SharedMode, TabTemplate> modeTabs = new Dictionary<SharedMode, TabTemplate>();
         private readonly Dictionary<CustomRule, GameObject> ruleRows = new Dictionary<CustomRule, GameObject>();
         private AudioClipOptions? tabClick;
+
+        /// <summary>The game's statistics icon (the start screen's leaderboard button), for the history tab.</summary>
+        private Sprite? statsIcon;
+        private Sprite? statsIconActive;
+
+        /// <summary>The game's soft gradient (under the names on its save cards), as the shadow under a page title.</summary>
+        private Sprite? titleShadow;
         private AudioClipOptions? tabHover;
 
         /// <summary>The mode tabs and rule rows; what is missing falls back to plain buttons and rows.</summary>
@@ -71,25 +86,36 @@ internal sealed partial class MultiplayerMenu
                 ruleRows[rule] = PrepareRuleRow(CleanCopy(slider.gameObject, holder));
             }
 
-            Plugin.Log.LogInfo($"Multiplayer menu: {modeTabs.Count} of 4 mode tabs, {ruleRows.Count} of {SettingsCatalog.Rules.Count} rule rows copied.");
+            var sprites = Resources.FindObjectsOfTypeAll<Sprite>();
+            statsIcon = sprites.FirstOrDefault(s => s != null && s.name == "UI_ingame_stats_default_512x512");
+            statsIconActive = sprites.FirstOrDefault(s => s != null && s.name == "UI_ingame_stats_active_512x512");
+            titleShadow = sprites.FirstOrDefault(s => s != null && s.name == "Horizontal Shadow");
+            Plugin.Log.LogInfo($"Multiplayer menu: {modeTabs.Count} of 4 mode tabs, {ruleRows.Count} of {SettingsCatalog.Rules.Count} rule rows copied, statistics icon {(statsIcon != null ? "found" : "missing")}.");
             GameModeInfo.LogFacts();
         }
 
-        /// <summary>The mode tabs in a row; plain buttons if the game's tabs are missing.</summary>
-        public List<Selectable> ModeTabs(Transform parent, MenuModeTab[] tabs)
+        /// <summary>The game's tab sounds, for every clickable row of the screen.</summary>
+        private void PlayClick() => Play(tabClick);
+
+        private void PlayHover() => Play(tabHover);
+
+        /// <summary>
+        /// The tab row over a table: the mode tabs on the left, the table's pages on the right (an icon and a count,
+        /// made from the game's tab); plain buttons if the game's tabs are missing.
+        /// </summary>
+        public List<Selectable> Tabs(Transform parent, MenuTabs tabs)
         {
             var placed = new List<Selectable>();
-            if (tabs.Any(t => !modeTabs.ContainsKey(t.Mode)))
+            if (!modeTabs.TryGetValue(SharedMode.Classic, out var pageLook) || tabs.Modes.Any(t => !modeTabs.ContainsKey(t.Mode)))
             {
-                foreach (var button in ButtonRow(parent, tabs.Select(t => new PanelButton((t.Selected ? "• " : string.Empty) + t.Name, t.Click ?? (() => { }), t.Click != null)).ToArray()))
-                {
-                    placed.Add(button);
-                }
-
+                var buttons = tabs.Modes.Select(t => new PanelButton((t.Selected ? "• " : string.Empty) + t.Name, t.Click ?? (() => { }), t.Click != null))
+                    .Concat(tabs.Pages.Select(p => new PanelButton((p.Selected ? "• " : string.Empty) + p.Name, p.Click ?? (() => { }), p.Click != null)))
+                    .ToArray();
+                placed.AddRange(ButtonRow(parent, buttons));
                 return placed;
             }
 
-            var row = new GameObject("ModeTabs", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            var row = new GameObject("Tabs", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.transform.SetParent(parent, false);
             var layout = row.GetComponent<HorizontalLayoutGroup>();
             layout.spacing = 0f;
@@ -103,24 +129,114 @@ internal sealed partial class MultiplayerMenu
             element.minHeight = element.preferredHeight = height;
             element.flexibleHeight = 0f;
 
-            for (var i = 0; i < tabs.Length; i++)
+            void Wire(Button? selectable, Action? click)
             {
-                var tab = tabs[i];
-                var copy = Place(modeTabs[tab.Mode].Root, row.transform);
-                var selectable = modeTabs[tab.Mode].Dress(copy, tab, alternate: i % 2 == 1, () => Play(tabHover));
-                if (selectable != null)
+                if (selectable == null || click == null)
                 {
-                    var click = tab.Click!;
-                    selectable.onClick.AddListener(() =>
-                    {
-                        Play(tabClick);
-                        click();
-                    });
-                    placed.Add(selectable);
+                    return;
                 }
+
+                selectable.onClick.AddListener(() =>
+                {
+                    Play(tabClick);
+                    click();
+                });
+                placed.Add(selectable);
+            }
+
+            for (var i = 0; i < tabs.Modes.Length; i++)
+            {
+                var tab = tabs.Modes[i];
+                var copy = Place(modeTabs[tab.Mode].Root, row.transform);
+                Wire(modeTabs[tab.Mode].Dress(copy, tab.Selected, tab.Click != null, alternate: i % 2 == 1, () => Play(tabHover)), tab.Click);
+            }
+
+            // The pages stand apart at the right edge.
+            var gap = new GameObject("Gap", typeof(RectTransform), typeof(LayoutElement));
+            gap.transform.SetParent(row.transform, false);
+            gap.GetComponent<LayoutElement>().flexibleWidth = 1f;
+
+            for (var i = 0; i < tabs.Pages.Length; i++)
+            {
+                var page = tabs.Pages[i];
+                var copy = Place(pageLook.Root, row.transform);
+                var button = pageLook.Dress(copy, page.Selected, page.Click != null, alternate: i % 2 == 1, () => Play(tabHover));
+                DressPage(copy, page, pageLook.Size);
+                Wire(button, page.Click);
             }
 
             return placed;
+        }
+
+        /// <summary>A page tab: the page's icon instead of the mode's, a little narrower than a mode tab.</summary>
+        private void DressPage(GameObject copy, MenuPageTab page, Vector2 size)
+        {
+            var element = copy.GetComponent<LayoutElement>();
+            element.minWidth = element.preferredWidth = size.x - PageTabNarrowing;
+            var images = copy.GetComponentsInChildren<Image>(true);
+            var enabled = images.FirstOrDefault(i => i.name == "Enabled_Image");
+            var hover = images.FirstOrDefault(i => i.name == "Hover_Image");
+            if (copy.transform.Find("Background/Container_Icon") is not RectTransform box)
+            {
+                return;
+            }
+
+            // The mod's own icons in the game's style: outline at rest, filled under the pointer; the icon box stays
+            // as on the mode tabs, so the chosen tab's underline sits where theirs does.
+            var normal = ModSprites.Get(page.Page == MenuPage.History ? ModSprites.HistoryNormal : ModSprites.PlayersNormal);
+            var pointed = ModSprites.Get(page.Page == MenuPage.History ? ModSprites.HistoryHover : ModSprites.PlayersHover);
+            if (normal != null && pointed != null)
+            {
+                SetSprite(enabled, normal);
+                SetSprite(hover, pointed);
+                return;
+            }
+
+            Vector2 iconSize;
+            if (page.Page == MenuPage.History && statsIcon != null)
+            {
+                SetSprite(enabled, statsIcon);
+                SetSprite(hover, statsIconActive ?? statsIcon);
+                iconSize = new Vector2(PageStatsSize, PageStatsSize);
+            }
+            else
+            {
+                // Two figures, as on the multiplayer tab of the start screen.
+                foreach (var image in new[] { enabled, hover })
+                {
+                    if (image != null)
+                    {
+                        image.enabled = false;
+                    }
+                }
+
+                iconSize = new Vector2(PlayerIcon.WidthFor(PlayerIconKind.Group, PageIconSize), PageIconSize);
+                if (enabled != null)
+                {
+                    // Beside the resting and hover states (which crossfade), so the figures stay under the pointer.
+                    var holder = enabled.transform.parent.parent ?? enabled.transform.parent;
+                    var icon = PlayerIcon.Create(holder, PageIconSize, PlayerIconKind.Group);
+                    icon.Root.GetComponent<LayoutElement>().ignoreLayout = true;
+                    var rect = (RectTransform)icon.Root.transform;
+                    rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+                    rect.anchoredPosition = Vector2.zero;
+                    rect.sizeDelta = iconSize;
+                }
+            }
+
+            // Centred, about as large as the mode icons beside it.
+            box.anchorMin = box.anchorMax = box.pivot = new Vector2(0.5f, 0.5f);
+            box.anchoredPosition = Vector2.zero;
+            box.sizeDelta = iconSize;
+        }
+
+        private static void SetSprite(Image? image, Sprite sprite)
+        {
+            if (image != null)
+            {
+                image.sprite = sprite;
+                image.preserveAspect = true;
+            }
         }
 
         /// <summary>
@@ -403,7 +519,7 @@ internal sealed partial class MultiplayerMenu
             }
 
             /// <summary>Sets a placed copy up for one tab; returns its button, null when it is not to be chosen.</summary>
-            public Button? Dress(GameObject copy, MenuModeTab tab, bool alternate, Action hoverSound)
+            public Button? Dress(GameObject copy, bool selected, bool clickable, bool alternate, Action hoverSound)
             {
                 var root = copy.transform;
                 var element = copy.GetComponent<LayoutElement>() ?? copy.AddComponent<LayoutElement>();
@@ -424,34 +540,36 @@ internal sealed partial class MultiplayerMenu
 
                 if (root.Find("Container_Border")?.GetComponent<CanvasGroup>() is { } borderGroup)
                 {
-                    borderGroup.alpha = tab.Selected ? 1f : 0f;
+                    borderGroup.alpha = selected ? 1f : 0f;
                 }
 
                 CanvasGroup? hover = null;
+                CanvasGroup? resting = null;
                 foreach (var group in copy.GetComponentsInChildren<CanvasGroup>(true))
                 {
                     switch (group.name)
                     {
                         case "Enabled":
                             group.alpha = 1f;
+                            resting = group;
                             break;
                         case "Hover":
                             group.alpha = 0f;
                             hover = group;
                             break;
                         case "Activated":
-                            group.alpha = tab.Selected ? 1f : 0f;
+                            group.alpha = selected ? 1f : 0f;
                             break;
                     }
                 }
 
                 // A tab that is not to be chosen stays readable, but quieter.
                 var whole = copy.GetComponent<CanvasGroup>() ?? copy.AddComponent<CanvasGroup>();
-                whole.alpha = tab.Click == null && !tab.Selected ? 0.55f : 1f;
+                whole.alpha = !clickable && !selected ? 0.55f : 1f;
 
                 var biome = root.Find("Background")?.GetComponent<Ui_BiomeAffected>();
-                copy.AddComponent<ModeTabLook>().Initialize(biome, hover, tab.Selected, tab.Click != null, hoverSound);
-                if (tab.Click == null)
+                copy.AddComponent<ModeTabLook>().Initialize(biome, resting, hover, selected, clickable, hoverSound);
+                if (!clickable)
                 {
                     return null;
                 }

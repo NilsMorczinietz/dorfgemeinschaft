@@ -73,6 +73,9 @@ public enum RejectReason
 
     /// <summary>The table is for the members of its group and the host's friends; this player is neither.</summary>
     NotInvited = 8,
+
+    /// <summary>A host removed this player from the group: they may not sit down (also sent to a player sent away from the table).</summary>
+    Removed = 9,
 }
 
 public enum PlaceRejectReason

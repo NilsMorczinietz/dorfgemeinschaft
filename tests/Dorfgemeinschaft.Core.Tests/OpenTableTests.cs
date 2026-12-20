@@ -45,12 +45,30 @@ public class OpenTableTests
             .WithMembers(new[] { new GroupMember("steam:1", "Mara", 1_000), new GroupMember("steam:2", "Tim", 1_000) });
         var friends = new HashSet<string> { "steam:3" };
 
-        Assert.True(OpenTable.Admits("steam:2", group, friends.Contains));
-        Assert.True(OpenTable.Admits("steam:3", group, friends.Contains));
-        Assert.False(OpenTable.Admits("steam:4", group, friends.Contains));
+        Assert.Equal(Admission.Admitted, OpenTable.Admits("steam:2", group, friends.Contains));
+        Assert.Equal(Admission.Admitted, OpenTable.Admits("steam:3", group, friends.Contains));
+        Assert.Equal(Admission.NotInvited, OpenTable.Admits("steam:4", group, friends.Contains));
 
         // A new group has no members yet: only the host's friends.
-        Assert.True(OpenTable.Admits("steam:3", null, friends.Contains));
-        Assert.False(OpenTable.Admits("steam:1", null, friends.Contains));
+        Assert.Equal(Admission.Admitted, OpenTable.Admits("steam:3", null, friends.Contains));
+        Assert.Equal(Admission.NotInvited, OpenTable.Admits("steam:1", null, friends.Contains));
+    }
+
+    [Fact]
+    public void ARemovedPlayerStaysOutEvenAsTheHostsFriendUntilLetInAgain()
+    {
+        var group = Group.New(GroupId, 1_000, GroupProgress.Empty, "Abendrunde")
+            .WithMembers(new[] { new GroupMember("steam:1", "Mara", 1_000), new GroupMember("steam:2", "Tim", 1_000) });
+        var friends = new HashSet<string> { "steam:2", "steam:3" };
+
+        var removed = group.Remove("steam:2", "Tim", 2_000);
+        Assert.Equal(Admission.Removed, OpenTable.Admits("steam:2", removed, friends.Contains));
+
+        // A friend who never sat down can be kept out too (named as at the table).
+        var stranger = removed.Remove("steam:3", "Dora", 2_000);
+        Assert.Equal(Admission.Removed, OpenTable.Admits("steam:3", stranger, friends.Contains));
+        Assert.DoesNotContain(stranger.ActiveMembers, m => m.Key == "steam:3");
+
+        Assert.Equal(Admission.Admitted, OpenTable.Admits("steam:2", stranger.Readmit("steam:2", 3_000), friends.Contains));
     }
 }

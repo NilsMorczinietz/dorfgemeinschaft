@@ -7,12 +7,17 @@ using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Groups;
 
-/// <summary>Somebody who has played with a group.</summary>
+/// <summary>
+/// Somebody who belongs to a save game (a group): who has sat at its table and may sit down again
+/// whenever it is open, or (<see cref="Removed"/>) who a host has taken that right from.
+/// </summary>
 public sealed class GroupMember
 {
-    public GroupMember(string key, string name, long lastPlayed)
+    /// <param name="removed">A host took the right to join from this player; only a host lets them in again.</param>
+    /// <param name="revision">Counts the changes of <paramref name="removed"/>: of two copies the higher one counts.</param>
+    public GroupMember(string key, string name, long lastPlayed, bool removed = false, int revision = 0)
     {
-        if (!Group.IsPlayerKey(key) || lastPlayed < 0)
+        if (!Group.IsPlayerKey(key) || lastPlayed < 0 || revision < 0)
         {
             throw new ArgumentException("Invalid member.", nameof(key));
         }
@@ -20,6 +25,8 @@ public sealed class GroupMember
         Key = key;
         Name = PlayerName.Sanitize(name);
         LastPlayed = lastPlayed;
+        Removed = removed;
+        Revision = revision;
     }
 
     /// <summary>Who the player is: <c>steam:</c> and the Steam ID (from the transport, not claimed by the player), or <c>name:</c> and the name in development games.</summary>
@@ -29,6 +36,32 @@ public sealed class GroupMember
 
     /// <summary>Last game with the group, in seconds since 1970 (UTC).</summary>
     public long LastPlayed { get; }
+
+    /// <summary>A host removed this player: they may not sit down until a host lets them in again.</summary>
+    public bool Removed { get; }
+
+    /// <summary>How often <see cref="Removed"/> changed, for merging copies: the higher revision counts, at a tie "removed".</summary>
+    public int Revision { get; }
+
+    /// <summary>
+    /// One entry from two copies of the same player: the state of the higher revision (at a tie, removed wins, so that
+    /// copies settle), the name of the more recent game.
+    /// </summary>
+    public static GroupMember Merge(GroupMember a, GroupMember b)
+    {
+        if (a == null || b == null || a.Key != b.Key)
+        {
+            throw new ArgumentException("Two entries of the same player are needed.");
+        }
+
+        var state = a.Revision != b.Revision ? (a.Revision > b.Revision ? a : b) : (b.Removed && !a.Removed ? b : a);
+        var recent = b.LastPlayed > a.LastPlayed ? b : a;
+        return new GroupMember(a.Key, recent.Name, Math.Max(a.LastPlayed, b.LastPlayed), state.Removed, state.Revision);
+    }
+
+    /// <summary>True when both say the same (as <see cref="Merge"/> sees it).</summary>
+    public bool SameAs(GroupMember? other) =>
+        other != null && other.Key == Key && other.Name == Name && other.LastPlayed == LastPlayed && other.Removed == Removed && other.Revision == Revision;
 }
 
 /// <summary>
@@ -219,7 +252,8 @@ public sealed class OpenGame
 /// </summary>
 public sealed class Group
 {
-    public const int MaxMembers = 32;
+    /// <summary>Entries in the member list, removed players included: enough for every friend who ever sat down.</summary>
+    public const int MaxMembers = 64;
     public const int MaxClosedGames = 64;
     public const int MaxKeyLength = 40;
 
@@ -234,9 +268,10 @@ public sealed class Group
         int gamesFinished,
         int bestScore,
         string? title = null,
-        IEnumerable<GameRecord>? history = null)
+        IEnumerable<GameRecord>? history = null,
+        long titleChanged = 0)
     {
-        if (id == Guid.Empty || created < 0 || lastPlayed < 0 || gamesFinished < 0 || bestScore < 0)
+        if (id == Guid.Empty || created < 0 || lastPlayed < 0 || gamesFinished < 0 || bestScore < 0 || titleChanged < 0)
         {
             throw new ArgumentException("Invalid group.");
         }
@@ -267,6 +302,7 @@ public sealed class Group
         GamesFinished = gamesFinished;
         BestScore = bestScore;
         Title = CleanTitle(title);
+        TitleChanged = titleChanged;
         History = GameHistory.Order(historyList);
     }
 
@@ -290,8 +326,14 @@ public sealed class Group
 
     public int BestScore { get; }
 
-    /// <summary>The name its founder gave the group; empty for groups named after their members.</summary>
+    /// <summary>The name its founder gave the group (or a player gave it later); empty for groups named after their members.</summary>
     public string Title { get; }
+
+    /// <summary>
+    /// When a player last renamed the group (Unix milliseconds); 0 while it has the founder's name. Copies take the
+    /// most recent name.
+    /// </summary>
+    public long TitleChanged { get; }
 
     /// <summary>The group's last games (finished or abandoned), the most recent last; see <see cref="GameHistory"/>.</summary>
     public IReadOnlyList<GameRecord> History { get; }
@@ -307,7 +349,48 @@ public sealed class Group
     public static bool IsPlayerKey(string? key) =>
         !string.IsNullOrEmpty(key) && key!.Length <= MaxKeyLength && key.All(c => c > ' ' && c <= '~');
 
-    public bool IsMember(string? key) => key != null && Members.Any(m => m.Key == key);
+    /// <summary>True for a player who may sit down at the group's table (a member who was not removed).</summary>
+    public bool IsMember(string? key) => key != null && Members.Any(m => m.Key == key && !m.Removed);
+
+    /// <summary>True for a player a host has removed from the group.</summary>
+    public bool IsRemoved(string? key) => key != null && Members.Any(m => m.Key == key && m.Removed);
+
+    /// <summary>The members who may sit down; the removed ones are left out.</summary>
+    public IReadOnlyList<GroupMember> ActiveMembers => Members.Where(m => !m.Removed).ToList();
+
+    /// <summary>
+    /// The group without <paramref name="key"/>'s right to sit down (also for a player who has not been a member yet:
+    /// whoever sat at the table is named by <paramref name="name"/>).
+    /// </summary>
+    public Group Remove(string key, string name, long now) => WithMemberState(key, name, removed: true, now);
+
+    /// <summary>The group with <paramref name="key"/> let in again.</summary>
+    public Group Readmit(string key, long now) => WithMemberState(key, string.Empty, removed: false, now);
+
+    private Group WithMemberState(string key, string name, bool removed, long now)
+    {
+        if (!IsPlayerKey(key) || now < 0)
+        {
+            throw new ArgumentException("Invalid player.", nameof(key));
+        }
+
+        var known = Members.FirstOrDefault(m => m.Key == key);
+        if (known == null && !removed)
+        {
+            return this;
+        }
+
+        if (known != null && known.Removed == removed)
+        {
+            return this;
+        }
+
+        // One more than any revision this copy knows: the change wins over every copy it has seen.
+        var revision = Members.Count > 0 ? Members.Max(m => m.Revision) + 1 : 1;
+        var entry = new GroupMember(key, known?.Name ?? name, known?.LastPlayed ?? 0, removed, revision);
+        var members = Members.Where(m => m.Key != key).Append(entry);
+        return new Group(Id, Created, LastPlayed, members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged);
+    }
 
     /// <summary>What the group is called: its title, or else the members' names (<see cref="MemberNames"/>).</summary>
     public string Name(int maxNames = 4) => Title.Length > 0 ? Title : MemberNames(maxNames);
@@ -315,7 +398,7 @@ public sealed class Group
     /// <summary>The members' names in alphabetical order, the first few of them and how many else ("Jonas, Lea +2").</summary>
     public string MemberNames(int maxNames = 4)
     {
-        var names = Members.Select(m => m.Name).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var names = Members.Where(m => !m.Removed).Select(m => m.Name).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
         var shown = string.Join(", ", names.Take(maxNames));
         return names.Count > maxNames ? shown + " +" + (names.Count - maxNames).ToString(System.Globalization.CultureInfo.InvariantCulture) : shown;
     }
@@ -325,7 +408,7 @@ public sealed class Group
     {
         var merged = MergeMembers(Members, players ?? throw new ArgumentNullException(nameof(players)));
         var lastPlayed = merged.Count > 0 ? Math.Max(LastPlayed, merged.Max(m => m.LastPlayed)) : LastPlayed;
-        return new Group(Id, Created, lastPlayed, merged, Progress, Open, Closed, GamesFinished, BestScore, Title, History);
+        return new Group(Id, Created, lastPlayed, merged, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged);
     }
 
     /// <summary>A game begins: it becomes the open game (an open game with another id is dropped).</summary>
@@ -345,7 +428,7 @@ public sealed class Group
         if (Open != null && Open.Id == gameId)
         {
             // Continued: the saved placements stay until the game has gone past them (RecordMoves).
-            return new Group(Id, Created, Math.Max(LastPlayed, now), Members, Progress, Open.WithStart(unlocks, started ?? Open.Started), Closed, GamesFinished, BestScore, Title, History);
+            return new Group(Id, Created, Math.Max(LastPlayed, now), Members, Progress, Open.WithStart(unlocks, started ?? Open.Started), Closed, GamesFinished, BestScore, Title, History, TitleChanged);
         }
 
         // An open game with another id is abandoned: it goes into the history as far as it got.
@@ -354,7 +437,7 @@ public sealed class Group
         closed.Remove(gameId);
         var open = new OpenGame(gameId, seed, startProgress, started ?? now, Math.Max(now, started ?? now), Array.Empty<PlacementRecord>(), null, unlocks, settings);
         return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, startProgress), open, closed, GamesFinished, BestScore, Title,
-            history.Where(r => r.Id != gameId));
+            history.Where(r => r.Id != gameId), TitleChanged);
     }
 
     /// <summary>The game goes on: its placements so far and the progress reached with them.</summary>
@@ -375,7 +458,7 @@ public sealed class Group
         var open = Open.HasMoves && moves.Count < Open.Length && IsStartOf(moves, Open.Moves)
             ? Open
             : Open.WithMoves(moves, placers, now);
-        return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), open, Closed, GamesFinished, BestScore, Title, History);
+        return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), open, Closed, GamesFinished, BestScore, Title, History, TitleChanged);
     }
 
     /// <summary>The open game reached its end: it is closed and goes into the history.</summary>
@@ -387,7 +470,7 @@ public sealed class Group
             ? GameHistory.Add(History, Open.Record(GameEnding.Finished, score, now, reached ?? throw new ArgumentNullException(nameof(reached)), players))
             : History;
         return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), null, closed,
-            GamesFinished + 1, Math.Max(BestScore, Math.Max(0, score)), Title, history);
+            GamesFinished + 1, Math.Max(BestScore, Math.Max(0, score)), Title, history, TitleChanged);
     }
 
     /// <summary>The players chose a new game instead of the open one; what it unlocked stays.</summary>
@@ -398,11 +481,43 @@ public sealed class Group
             return this;
         }
 
-        return new Group(Id, Created, LastPlayed, Members, Progress, null, AddClosed(Closed, Open.Id), GamesFinished, BestScore, Title, Abandon(Open));
+        return new Group(Id, Created, LastPlayed, Members, Progress, null, AddClosed(Closed, Open.Id), GamesFinished, BestScore, Title, Abandon(Open), TitleChanged);
     }
 
     /// <summary>The same group without the placements of its open game: what the host shows the others in the lobby.</summary>
-    public Group Summary() => new Group(Id, Created, LastPlayed, Members, Progress, Open?.Summary(), Closed, GamesFinished, BestScore, Title, History);
+    /// <summary>A player renamed the group: the new name, stamped so that every copy takes it (empty keeps the old name).</summary>
+    public Group Rename(string? title, long now)
+    {
+        var clean = CleanTitle(title);
+        if (clean.Length == 0 || clean == Title)
+        {
+            return this;
+        }
+
+        return new Group(Id, Created, LastPlayed, Members, Progress, Open, Closed, GamesFinished, BestScore, clean, History,
+            Math.Max(Math.Max(0L, now), TitleChanged + 1));
+    }
+
+    /// <summary>
+    /// The name two copies agree on: the more recently renamed one; at the same time (both the founder's) the first
+    /// copy's unless only the second has one.
+    /// </summary>
+    private static (string Title, long Changed) NewerTitle(Group first, Group second)
+    {
+        if (second.TitleChanged > first.TitleChanged)
+        {
+            return (second.Title, second.TitleChanged);
+        }
+
+        if (first.TitleChanged > second.TitleChanged)
+        {
+            return (first.Title, first.TitleChanged);
+        }
+
+        return (first.Title.Length > 0 ? first.Title : second.Title, first.TitleChanged);
+    }
+
+    public Group Summary() => new Group(Id, Created, LastPlayed, Members, Progress, Open?.Summary(), Closed, GamesFinished, BestScore, Title, History, TitleChanged);
 
     /// <summary>
     /// Merges two full copies of the same group: members and finished games of both, per entry the
@@ -434,6 +549,7 @@ public sealed class Group
         }
 
         var history = GameHistory.Merge(mine.History, theirs.History);
+        var title = NewerTitle(mine, theirs);
         var candidates = new[] { mine.Open, theirs.Open }
             .Where(o => o != null && o.HasMoves && !closed.Contains(o.Id) && !history.Any(r => r.Id == o.Id)).Select(o => o!).ToList();
         OpenGame? open = null;
@@ -471,8 +587,9 @@ public sealed class Group
             closed,
             Math.Max(mine.GamesFinished, theirs.GamesFinished),
             Math.Max(mine.BestScore, theirs.BestScore),
-            mine.Title.Length > 0 ? mine.Title : theirs.Title,
-            history);
+            title.Title,
+            history,
+            title.Changed);
     }
 
     /// <summary>
@@ -499,6 +616,7 @@ public sealed class Group
         }
 
         var history = GameHistory.Merge(History, header.History);
+        var title = NewerTitle(header, this);
         var open = Open != null && !closed.Contains(Open.Id) && !history.Any(r => r.Id == Open.Id) ? Open : null;
         return new Group(
             Id,
@@ -510,8 +628,9 @@ public sealed class Group
             closed,
             Math.Max(GamesFinished, header.GamesFinished),
             Math.Max(BestScore, header.BestScore),
-            header.Title.Length > 0 ? header.Title : Title,
-            history);
+            title.Title,
+            history,
+            title.Changed);
     }
 
     /// <summary>
@@ -526,13 +645,13 @@ public sealed class Group
         }
 
         var progressKnown = GroupProgress.Merge(offered.Progress, mine.Progress).Equals(offered.Progress);
-        var membersKnown = mine.Members.All(m => offered.Members.Any(o => o.Key == m.Key && o.LastPlayed >= m.LastPlayed));
+        var membersKnown = mine.Members.All(m => offered.Members.Any(o => o.Key == m.Key && GroupMember.Merge(o, m).SameAs(o)));
         var closedKnown = mine.Closed.All(offered.Closed.Contains);
         var openKnown = mine.Open == null
             || offered.Closed.Contains(mine.Open.Id)
             || (offered.Open != null && offered.Open.Id == mine.Open.Id && offered.Open.Length >= mine.Open.Length
                 && UnlockTimings.Merge(offered.Open.Unlocks, mine.Open.Unlocks) == offered.Open.Unlocks);
-        var titleKnown = mine.Title.Length == 0 || offered.Title.Length > 0;
+        var titleKnown = NewerTitle(offered, mine) == (offered.Title, offered.TitleChanged);
         var historyKnown = GameHistory.Covers(offered.History, mine.History);
         return progressKnown && membersKnown && closedKnown && openKnown && titleKnown && historyKnown
             && offered.GamesFinished >= mine.GamesFinished && offered.BestScore >= mine.BestScore;
@@ -572,14 +691,12 @@ public sealed class Group
         var byKey = new Dictionary<string, GroupMember>(StringComparer.Ordinal);
         foreach (var member in first.Concat(second))
         {
-            if (!byKey.TryGetValue(member.Key, out var known) || member.LastPlayed > known.LastPlayed)
-            {
-                byKey[member.Key] = member;
-            }
+            byKey[member.Key] = byKey.TryGetValue(member.Key, out var known) ? GroupMember.Merge(known, member) : member;
         }
 
-        // The most recent players stay if there are ever too many.
-        return byKey.Values.OrderByDescending(m => m.LastPlayed).ThenBy(m => m.Key, StringComparer.Ordinal).Take(MaxMembers).ToList();
+        // If there are ever too many, the removed players stay (so that they stay out) and the most recent members.
+        return byKey.Values.OrderByDescending(m => m.Removed).ThenByDescending(m => m.LastPlayed).ThenBy(m => m.Key, StringComparer.Ordinal)
+            .Take(MaxMembers).ToList();
     }
 
     private static List<Guid> AddClosed(IEnumerable<Guid> closed, Guid id)

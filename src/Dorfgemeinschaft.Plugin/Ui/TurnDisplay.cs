@@ -28,6 +28,9 @@ internal sealed class TurnDisplay : MonoBehaviour
 
     private const float TopMargin = 25f;
     private const float OutcomeSeconds = 20f;
+
+    /// <summary>The widest text of a note on the board: clear of the game's tree icon (left) and score (right) at 16:10.</summary>
+    private const float MaxNoticeWidth = 1150f;
     private const float RetrySeconds = 2f;
     private const int MaxNameLength = 18;
 
@@ -58,16 +61,13 @@ internal sealed class TurnDisplay : MonoBehaviour
     private Chip? lobbyText;
     private Chip? lobbyMenu;
     private Chip? lobbyLeave;
-    private ILobbyView? lobbyShown;
+    private NetGame? lobbyShown;
     private BoardMarks? marks;
     private ChipFactory? factory;
     private float nextAttempt;
 
     /// <summary>Set by a menu that tells how the game ended itself; the display then stays away.</summary>
     public static bool OutcomeShownElsewhere { get; set; }
-
-    /// <summary>Development tool: a made-up table for the menu gallery, shown instead of the real game.</summary>
-    public static ILobbyView? StandIn { get; set; }
 
     public static void Launch()
     {
@@ -89,15 +89,15 @@ internal sealed class TurnDisplay : MonoBehaviour
         }
 
         var net = NetGame.Active;
-        var table = StandIn ?? net;
-        var beforeStart = table != null && !table.IsPlaying && !(StandIn == null && net!.IsCatchingUp);
-        if (net != null && StandIn == null && (net.IsPlaying || net.IsCatchingUp))
+        var beforeStart = net != null && !net.IsPlaying && !net.IsCatchingUp;
+        if (net != null && (net.IsPlaying || net.IsCatchingUp))
         {
             ShowSeats(net);
         }
-        else if (net == null && StandIn == null && OutcomeVisible())
+        else if (net == null && OutcomeVisible())
         {
-            ShowNotice(Localizer.T(UiText.OutcomeTitle) + " · " + NetGame.LastOutcome.Describe(Localizer.Language));
+            // Only the short sentence: the line must stay between the game's icons in the corners.
+            ShowNotice(Localizer.T(UiText.OutcomeTitle) + " · " + NetGame.LastOutcome.Headline(Localizer.Language));
         }
         else
         {
@@ -106,7 +106,7 @@ internal sealed class TurnDisplay : MonoBehaviour
 
         // The multiplayer menu draws the note in the game's question panel; this is the plain stand-in.
         var drawnElsewhere = MultiplayerMenu.Instance != null && MultiplayerMenu.Instance.DrawsBoardNotice;
-        ShowLobby(beforeStart && BoardInView() && !drawnElsewhere ? table : null);
+        ShowLobby(beforeStart && BoardInView() && !drawnElsewhere ? net : null);
         marks!.Update(net);
     }
 
@@ -148,6 +148,7 @@ internal sealed class TurnDisplay : MonoBehaviour
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
         notice = factory.Chip(row, ChipHeight, 28f, icon: null);
+        notice.LimitWidth(MaxNoticeWidth);
         marks = new BoardMarks(factory);
         rowObject.SetActive(false);
         BuildLobbyCard();
@@ -200,7 +201,7 @@ internal sealed class TurnDisplay : MonoBehaviour
     }
 
     /// <param name="table">The table that has not started yet; null hides the note.</param>
-    private void ShowLobby(ILobbyView? table)
+    private void ShowLobby(NetGame? table)
     {
         lobbyShown = table;
         if (table == null)
@@ -307,6 +308,16 @@ internal sealed class TurnDisplay : MonoBehaviour
 
         public GameObject Root { get; }
 
+        private float maxLabelWidth = float.MaxValue;
+
+        /// <summary>A longer text ends in "…" instead of growing the chip past this width.</summary>
+        public void LimitWidth(float width)
+        {
+            maxLabelWidth = width;
+            label.enableWordWrapping = false;
+            label.overflowMode = TextOverflowModes.Ellipsis;
+        }
+
         /// <summary>Makes the chip a button, darkening a little under the pointer like the game's buttons.</summary>
         public void Clickable(Action click)
         {
@@ -325,7 +336,7 @@ internal sealed class TurnDisplay : MonoBehaviour
             {
                 // The chip is exactly as wide as its name needs.
                 label.text = text;
-                labelSize.preferredWidth = Mathf.Ceil(label.GetPreferredValues(text).x);
+                labelSize.preferredWidth = Mathf.Min(Mathf.Ceil(label.GetPreferredValues(text).x), maxLabelWidth);
             }
 
             // Under the pointer a clickable chip darkens a little, like the game's buttons.

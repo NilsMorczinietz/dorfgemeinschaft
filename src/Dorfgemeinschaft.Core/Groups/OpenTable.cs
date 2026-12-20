@@ -40,8 +40,33 @@ public static class OpenTable
 
     /// <summary>
     /// Who may sit down at a Steam table: the members of its group and the host's friends (whom the
-    /// host invites through Steam). Everyone else is turned away, even if a guest invited them.
+    /// host invites through Steam). Everyone else is turned away, even if a guest invited them, and
+    /// so is a player a host removed from the group, friend or not.
     /// </summary>
-    public static bool Admits(string key, Group? group, Func<string, bool> isHostsFriend) =>
-        (group != null && group.IsMember(key)) || (isHostsFriend ?? throw new ArgumentNullException(nameof(isHostsFriend)))(key);
+    public static Admission Admits(string key, Group? group, Func<string, bool> isHostsFriend)
+    {
+        if (isHostsFriend == null)
+        {
+            throw new ArgumentNullException(nameof(isHostsFriend));
+        }
+
+        if (group != null && group.IsRemoved(key))
+        {
+            return Admission.Removed;
+        }
+
+        return (group != null && group.IsMember(key)) || isHostsFriend(key) ? Admission.Admitted : Admission.NotInvited;
+    }
+}
+
+/// <summary>Whether a player may sit down at a table, and if not, why.</summary>
+public enum Admission
+{
+    Admitted,
+
+    /// <summary>Neither a member of the group nor a friend of the host.</summary>
+    NotInvited,
+
+    /// <summary>A host removed this player from the group.</summary>
+    Removed,
 }

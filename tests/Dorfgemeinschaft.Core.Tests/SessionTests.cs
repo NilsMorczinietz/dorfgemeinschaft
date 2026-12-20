@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Dorfgemeinschaft.Core.Tests.Support;
+using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Protocol;
 using Dorfgemeinschaft.Session;
@@ -151,7 +152,7 @@ public partial class SessionTests
     {
         var table = new Table(clientCount: 0);
         var admitted = new System.Collections.Generic.HashSet<string> { SessionIdentity.KeyForName("Anna") };
-        table.Host.Admits = admitted.Contains;
+        table.Host.Admits = key => admitted.Contains(key) ? Admission.Admitted : Admission.NotInvited;
 
         var anna = table.Join(identity: new SessionIdentity("0.1.0", "1.2.3.3", "Anna"));
         var stranger = table.Join(identity: new SessionIdentity("0.1.0", "1.2.3.3", "Dora"));
@@ -175,6 +176,43 @@ public partial class SessionTests
         table.Pump(rounds: 30);
         Assert.Null(back.Rejection);
         Assert.Equal(1, back.PlayerIndex);
+    }
+
+    [Fact]
+    public void ARemovedPlayerIsSentAwayAndCannotComeBackNotEvenToTheirSeat()
+    {
+        var table = new Table(clientCount: 0);
+        var removed = new System.Collections.Generic.HashSet<string>();
+        table.Host.Admits = key => removed.Contains(key) ? Admission.Removed : Admission.Admitted;
+        var anna = table.Join(identity: new SessionIdentity("0.1.0", "1.2.3.3", "Anna"));
+        var ben = table.Join(identity: new SessionIdentity("0.1.0", "1.2.3.3", "Ben"));
+        table.Pump();
+
+        // In the lobby: Ben goes, told why; the seats close up.
+        Assert.Equal(2, table.Host.SeatOf(SessionIdentity.KeyForName("Ben")));
+        removed.Add(SessionIdentity.KeyForName("Ben"));
+        Assert.True(table.Host.SendAway(2));
+        table.Pump();
+        Assert.Equal(RejectReason.Removed, ben.Rejection!.Reason);
+        Assert.Equal(2, table.Host.PlayerCount);
+        Assert.False(table.Host.SendAway(0));
+        Assert.Null(table.Host.SeatOf(SessionIdentity.KeyForName("Ben")));
+
+        var benAgain = table.Join(identity: new SessionIdentity("0.1.0", "1.2.3.3", "Ben"));
+        table.Pump();
+        Assert.Equal(RejectReason.Removed, benAgain.Rejection!.Reason);
+
+        // In the running game: Anna goes, her seat stays free, and she may not take it again.
+        table.Start();
+        removed.Add(SessionIdentity.KeyForName("Anna"));
+        Assert.True(table.Host.SendAway(1));
+        table.Pump();
+        Assert.Equal(RejectReason.Removed, anna.Rejection!.Reason);
+        Assert.Contains(table.Host.Seats, s => s.Index == 1 && s.Status == SeatStatus.Left);
+        var annaAgain = table.Join(identity: new SessionIdentity("0.1.0", "1.2.3.3", "Anna"));
+        table.Pump(rounds: 30);
+        Assert.Equal(RejectReason.Removed, annaAgain.Rejection!.Reason);
+        Assert.Equal(1, table.Host.PlayerCount);
     }
 
     [Fact]
@@ -406,6 +444,52 @@ public partial class SessionTests
         Assert.Contains(1, seatsPlayed);
         Assert.All(table.ClientGames.Skip(1), g => Assert.Equal(table.HostGame.Placed, g.Placed));
         Assert.Equal(0, table.Host.DesyncReports);
+    }
+
+    [Fact]
+    public void AGameBegunAloneTakesFriendsOnNewSeatsUntilTheTableIsFull()
+    {
+        var table = new Table(clientCount: 0, maxPlayers: 3);
+        table.Start();
+        for (var turn = 0; turn < 4; turn++)
+        {
+            Assert.Equal(HostSession.LocalPlayer, table.PlayTurn());
+        }
+
+        // Anna comes while the host plays alone: a new seat, she catches up.
+        var anna = table.Join(identity: new SessionIdentity("0.1.0", "1.2.3.3", "Anna"));
+        table.Pump(rounds: 80);
+        Assert.Null(anna.Rejection);
+        Assert.Equal(1, anna.PlayerIndex);
+        Assert.Equal(ClientState.Playing, anna.State);
+        Assert.Equal(table.HostGame.Placed, table.ClientGames[0].Placed);
+        table.PlayTurn();
+        table.PlayTurn();
+
+        // Ben too; Anna learns of the new seat.
+        var ben = table.Join(identity: new SessionIdentity("0.1.0", "1.2.3.3", "Ben"));
+        table.Pump(rounds: 80);
+        Assert.Equal(2, ben.PlayerIndex);
+        Assert.Equal(new[] { "Player", "Anna", "Ben" }, anna.Seats.Select(s => s.Name));
+        Assert.All(new[] { table.Host.Seats, anna.Seats, ben.Seats }, seats =>
+            Assert.All(seats, s => Assert.Equal(SeatStatus.Playing, s.Status)));
+
+        // Everyone takes turns; the boards stay the same.
+        var seatsPlayed = new List<int>();
+        for (var turn = 0; turn < 6; turn++)
+        {
+            seatsPlayed.Add(table.PlayTurn());
+        }
+
+        Assert.Equal(new[] { 0, 1, 2 }, seatsPlayed.Distinct().OrderBy(i => i));
+        Assert.All(table.ClientGames, g => Assert.Equal(table.HostGame.Placed, g.Placed));
+        Assert.Equal(0, table.Host.DesyncReports);
+
+        // The table is full now.
+        var dora = table.Join(identity: new SessionIdentity("0.1.0", "1.2.3.3", "Dora"));
+        table.Pump();
+        Assert.Equal(RejectReason.GameAlreadyRunning, dora.Rejection!.Reason);
+        Assert.Equal(3, table.Host.Seats.Count);
     }
 
     [Fact]

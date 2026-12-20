@@ -1,23 +1,29 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Localization;
 using Dorfgemeinschaft.Plugin.Net;
 using Dorfgemeinschaft.Plugin.Ui;
+using Dorfgemeinschaft.Session;
 using Dorfgemeinschaft.Settings;
 
 namespace Dorfgemeinschaft.Plugin.Steam;
 
 /// <summary>
-/// The lobby before a game, in three pages: the table (mode tabs like over the game's own mode
-/// pages, the players, what the next game will be, the buttons), the custom rules with the game's
-/// sliders, and the group's history. The host chooses, everyone sees the same.
+/// The table of a save game, in four pages: the table itself (mode tabs like over the game's own
+/// mode pages, who sits at it, what the next game will be, the buttons), the custom rules with the
+/// game's sliders, the save game's players (the host removes them) and its
+/// history. The host chooses, everyone sees the same. Every page leads back with its last button.
 /// </summary>
 internal sealed partial class SteamLobby
 {
     /// <summary>Games per page of the history: with the summary and two rows of buttons, the screen is full.</summary>
     private const int HistoryPerPage = 6;
+
+    /// <summary>Players per page of the players page, as many as rows of the history.</summary>
+    private const int MembersPerPage = 6;
 
     /// <summary>The modes a group can play together, in the order of the game's tabs.</summary>
     private static readonly SharedMode[] TableModes = { SharedMode.Classic, SharedMode.Quick, SharedMode.Hard, SharedMode.Custom };
@@ -40,16 +46,21 @@ internal sealed partial class SteamLobby
     private int historyPage;
     private GameRecord? shownGame;
     private bool askNewGame;
+    private int membersPage;
+
+    /// <summary>The player the host clicked on the players page: removing waits for a yes.</summary>
+    private MemberView? memberToChange;
 
     private enum LobbyPage
     {
         Table,
         Rules,
         History,
+        Members,
     }
 
     /// <summary>The lobby: one of its pages.</summary>
-    private void AddLobby(MenuContent content, ILobbyView net, string title)
+    private void AddLobby(MenuContent content, NetGame net, string title)
     {
         var group = net.LobbyGroup;
         if (lobbyPage == LobbyPage.Rules && net.LobbyPlan != null && net.LobbySettings.Mode == SharedMode.Custom)
@@ -60,7 +71,13 @@ internal sealed partial class SteamLobby
 
         if (lobbyPage == LobbyPage.History && group != null)
         {
-            AddHistoryPage(content, group, net.Everything);
+            AddHistoryPage(content, net, group);
+            return;
+        }
+
+        if (lobbyPage == LobbyPage.Members)
+        {
+            AddMembersPage(content, net);
             return;
         }
 
@@ -74,22 +91,40 @@ internal sealed partial class SteamLobby
     {
         lobbyPage = LobbyPage.Table;
         historyPage = 0;
+        membersPage = 0;
         shownGame = null;
         askNewGame = false;
+        memberToChange = null;
+        tableNameDraft = null;
     }
 
-    private void AddTable(MenuContent content, ILobbyView net, string title)
+    private void AddTable(MenuContent content, NetGame net, string title)
     {
         var settings = net.LobbySettings;
         var known = net.LobbyPlan != null;
+        content.Tabs(TableTabs(net));
+
+        // As on the game's own save game pages the title names the mode (it changes with the tabs); the save game's
+        // name stands below it, and the host renames it there.
+        content.Title(known ? GameModeInfo.Name(settings.Mode) : title);
         if (known)
         {
-            content.ModeTabs(ModeTabs(net, settings));
+            content.Text(
+                Localizer.F(UiText.GroupName, title),
+                MenuTextKind.Body,
+                net.CanRenameGroup ? () => tableNameDraft = net.LobbyGroup?.Name(3) ?? string.Empty : null);
         }
 
-        content.Title(title);
         AddSeats(content, net);
-        AddAbsentMembers(content, net);
+        AddRenameDialog(content, net);
+        if (net.SelfRemoved)
+        {
+            // Another player took this one out of the save game (learned from a copy that came in): no game here.
+            content.Text(Localizer.T(UiText.SelfRemoved), MenuTextKind.Notice);
+            content.Buttons(new PanelButton(Localizer.T(UiText.CloseTable), net.Leave));
+            return;
+        }
+
         if (known)
         {
             content.Text(ModeLine(net, settings));
@@ -110,14 +145,59 @@ internal sealed partial class SteamLobby
         }
     }
 
-    /// <summary>The tabs: the host picks a mode with them; a chosen custom mode opens its rules again (for everyone).</summary>
-    private MenuModeTab[] ModeTabs(ILobbyView net, GameSettings settings)
+    /// <summary>The save game's name being typed at the table; null while nobody renames it.</summary>
+    private string? tableNameDraft;
+
+    /// <summary>The host's question for the save game's new name, while it may still be renamed.</summary>
+    private void AddRenameDialog(MenuContent content, NetGame net)
+    {
+        if (tableNameDraft == null)
+        {
+            return;
+        }
+
+        if (!net.CanRenameGroup)
+        {
+            tableNameDraft = null;
+            return;
+        }
+
+        void Close() => tableNameDraft = null;
+        content.Dialog = new PopupContent(
+            Localizer.T(UiText.NewGroupTitle),
+            string.Empty,
+            new PanelButton(Localizer.T(UiText.RenameGroup), () =>
+            {
+                net.RenameGroup(tableNameDraft);
+                Close();
+            }),
+            new PanelButton(Localizer.T(UiText.Back), Close))
+        {
+            Input = new PopupInput(tableNameDraft, Localizer.T(UiText.NewGroupPlaceholder), PlayerName.MaxCharacters, typed => tableNameDraft = typed),
+            Cancel = Close,
+        };
+    }
+
+    /// <summary>
+    /// The one tab row of the table and its pages, so it stays put when a page opens: the modes at the left (in the lobby,
+    /// once the plan is known), the pages at the right.
+    /// </summary>
+    private MenuTabs TableTabs(NetGame net) =>
+        new(net.InLobby && net.LobbyPlan != null ? ModeTabs(net, net.LobbySettings) : Array.Empty<MenuModeTab>(), PageTabs(net));
+
+    /// <summary>
+    /// The tabs: the host picks a mode with them; a chosen custom mode opens its rules again (for everyone). On the
+    /// players' or history page the chosen mode's tab leads back to the table; the others work as at the table.
+    /// </summary>
+    private MenuModeTab[] ModeTabs(NetGame net, GameSettings settings)
     {
         var choose = net.IsHost && net.CanChooseSettings;
+        var onPage = lobbyPage is LobbyPage.Members or LobbyPage.History;
         return TableModes.Select(mode =>
         {
             var selected = mode == settings.Mode;
-            Action? click = choose ? () => ChooseMode(net, mode)
+            Action? click = selected && onPage ? ResetLobbyPages
+                : choose ? () => { ResetLobbyPages(); ChooseMode(net, mode); }
                 : selected && mode == SharedMode.Custom ? () => lobbyPage = LobbyPage.Rules
                 : null;
             return new MenuModeTab(mode, GameModeInfo.Name(mode), selected, click);
@@ -125,7 +205,7 @@ internal sealed partial class SteamLobby
     }
 
     /// <summary>Host: a tab was chosen. The custom mode opens its rules, the ones chosen last (or the standard ones).</summary>
-    private void ChooseMode(ILobbyView net, SharedMode mode)
+    private void ChooseMode(NetGame net, SharedMode mode)
     {
         var current = net.LobbySettings;
         if (mode != current.Mode)
@@ -139,12 +219,12 @@ internal sealed partial class SteamLobby
         }
     }
 
-    /// <summary>One line on what the next game will be: the open game that is continued, or the chosen mode in short.</summary>
-    private static string ModeLine(ILobbyView net, GameSettings settings)
+    /// <summary>One line on what the next game will be (its mode is the title): the open game that is continued, or the mode in short.</summary>
+    private static string ModeLine(NetGame net, GameSettings settings)
     {
         if (net.LobbyPlan == GroupPlan.Continue && net.LobbyGroup?.Open is { } open)
         {
-            return Localizer.F(UiText.LobbyOpenGame, GameModeInfo.Name(open.Settings.Mode), open.Length, open.Score);
+            return Localizer.F(UiText.LobbyOpenGame, open.Length, open.Score);
         }
 
         var changed = GameModeInfo.ChangedRuleCount(settings);
@@ -156,11 +236,11 @@ internal sealed partial class SteamLobby
             SharedMode.Custom => Localizer.F(UiText.ModeAboutCustomChanged, changed, SettingsCatalog.Rules.Count),
             _ => Localizer.T(UiText.ModeAboutClassic),
         };
-        var line = Localizer.F(UiText.ModeLine, GameModeInfo.Name(settings.Mode), about);
+        var line = about.Length > 0 ? char.ToUpper(about[0], CultureInfo.CurrentCulture) + about.Substring(1) : about;
         return GameModeInfo.HasUnlocks(settings.Mode) ? line : line + " " + Localizer.T(UiText.ModeNoUnlocks);
     }
 
-    private void AddHostChoices(MenuContent content, ILobbyView net, GameSettings settings)
+    private void AddHostChoices(MenuContent content, NetGame net, GameSettings settings)
     {
         var waiting = net.WaitingForGroups;
         var canStart = net.CanStartGame && !waiting;
@@ -184,20 +264,10 @@ internal sealed partial class SteamLobby
             content.Buttons(start);
         }
 
+        // Then friends and the way out; the save game's players and history are the tabs at the top.
         content.Buttons(
             new PanelButton(Localizer.T(UiText.InviteFriends), Invite, net.PlayerCount < MaxPlayers),
-            HistoryButton(net));
-
-        // The group was chosen on its card; only groups beyond the cards need the lobby's switch.
-        var leave = new PanelButton(Localizer.T(UiText.Leave), net.Leave);
-        if ((gallery?.Groups ?? Groups()).Count > MaxGroupCards)
-        {
-            content.Buttons(new PanelButton(Localizer.T(UiText.ChangeGroup), net.ChangeGroup, !waiting), leave);
-        }
-        else
-        {
-            content.Buttons(UnlocksButton(net) is { } unlocks ? new[] { unlocks, leave } : new[] { leave });
-        }
+            new PanelButton(Localizer.T(UiText.CloseTable), net.Leave));
 
         if (waiting)
         {
@@ -225,43 +295,123 @@ internal sealed partial class SteamLobby
         }
     }
 
-    private void AddGuestChoices(MenuContent content, ILobbyView net, GameSettings settings)
+    private void AddGuestChoices(MenuContent content, NetGame net, GameSettings settings)
     {
         content.Text(Localizer.T(UiText.WaitingForHost));
-        var leave = new PanelButton(Localizer.T(UiText.Leave), net.Leave);
+        var leave = new PanelButton(Localizer.T(UiText.CloseTable), net.Leave);
         if (net.LobbyPlan == null)
         {
             content.Buttons(leave);
             return;
         }
 
-        var history = HistoryButton(net);
-        var unlocks = UnlocksButton(net);
-        if (settings.Mode == SharedMode.Custom)
+        content.Buttons(settings.Mode == SharedMode.Custom
+            ? new[] { new PanelButton(Localizer.T(UiText.ViewRules), () => lobbyPage = LobbyPage.Rules), leave }
+            : new[] { leave });
+    }
+
+    /// <summary>
+    /// The table's pages as tabs at the right of the tab row: the save game's players and its history; the open page's
+    /// tab is outlined and leads back to the table.
+    /// </summary>
+    private MenuPageTab[] PageTabs(NetGame net)
+    {
+        var group = net.LobbyGroup;
+        var hasHistory = group != null && (group.History.Count > 0 || group.GamesFinished > 0);
+        Action Open(LobbyPage page) => () =>
         {
-            content.Buttons(new PanelButton(Localizer.T(UiText.ViewRules), () => lobbyPage = LobbyPage.Rules), history);
-            content.Buttons(unlocks is { } shown ? new[] { shown, leave } : new[] { leave });
+            lobbyPage = lobbyPage == page ? LobbyPage.Table : page;
+            membersPage = 0;
+            historyPage = 0;
+            shownGame = null;
+            memberToChange = null;
+        };
+
+        return new[]
+        {
+            new MenuPageTab(
+                MenuPage.Members,
+                Localizer.T(UiText.Members),
+                lobbyPage == LobbyPage.Members,
+                group != null || net.Members.Count > 1 ? Open(LobbyPage.Members) : null),
+            new MenuPageTab(
+                MenuPage.History,
+                Localizer.T(UiText.History),
+                lobbyPage == LobbyPage.History,
+                hasHistory ? Open(LobbyPage.History) : null),
+        };
+    }
+
+    /// <summary>
+    /// Everyone of the save game, as rows like the seats: who sits at the table, who is away (pale). The host clicks a
+    /// row to remove a player; the question names what happens. Removed players are no longer listed.
+    /// </summary>
+    private void AddMembersPage(MenuContent content, NetGame net)
+    {
+        var manage = net.IsHost && net.CanManageMembers;
+        content.Tabs(TableTabs(net));
+        content.Title(Localizer.T(UiText.Members));
+        content.Text(Localizer.T(manage ? UiText.MembersHint : UiText.MembersHintGuest));
+
+        var members = net.Members;
+        var pages = Math.Max(1, (members.Count + MembersPerPage - 1) / MembersPerPage);
+        membersPage = Math.Max(0, Math.Min(membersPage, pages - 1));
+        foreach (var member in members.Skip(membersPage * MembersPerPage).Take(MembersPerPage))
+        {
+            var shown = member;
+            var status = member.State switch
+            {
+                MemberState.AtTable when member.IsNew => Localizer.T(UiText.SeatNew),
+                MemberState.AtTable => Localizer.T(UiText.MemberAtTable),
+                _ => string.Empty,
+            };
+            var clickable = manage && !member.IsLocal && !member.IsHost && member.Key.Length > 0;
+            content.Seat(new MenuSeat(
+                member.IsHost ? 0 : -1,
+                member.IsLocal ? member.Name + " (" + Localizer.T(UiText.You) + ")" : member.Name,
+                status,
+                member.IsLocal,
+                present: member.State == MemberState.AtTable,
+                clickable ? () => memberToChange = shown : null));
+        }
+
+        if (pages > 1)
+        {
+            content.Buttons(
+                new PanelButton(Localizer.T(UiText.PagePrevious), () => membersPage--, membersPage > 0),
+                new PanelButton(Localizer.T(UiText.PageNext), () => membersPage++, membersPage < pages - 1));
+        }
+
+        // Back to the table goes through the tabs (the open page's tab or a mode), so no back button here.
+        if (net.IsHost)
+        {
+            content.Buttons(new PanelButton(Localizer.T(UiText.InviteFriends), Invite, net.PlayerCount < MaxPlayers));
+        }
+
+        // The question for the clicked player, while it still applies.
+        if (memberToChange is { } asked && manage && members.Any(m => m.Key == asked.Key && m.State == asked.State))
+        {
+            void Close() => memberToChange = null;
+            content.Dialog = new PopupContent(
+                Localizer.F(UiText.RemoveMemberQuestion, asked.Name),
+                Localizer.F(UiText.RemoveMemberText, asked.Name),
+                new PanelButton(Localizer.T(UiText.Back), Close),
+                new PanelButton(Localizer.T(UiText.RemoveMember), () =>
+                {
+                    Close();
+                    net.RemoveMember(asked.Key);
+                }))
+            {
+                Cancel = Close,
+            };
         }
         else
         {
-            content.Buttons(unlocks is { } shown ? new[] { history, shown } : new[] { history });
-            content.Buttons(leave);
+            memberToChange = null;
         }
     }
 
-    /// <summary>The group's history; there is none to show before its first game.</summary>
-    private PanelButton HistoryButton(ILobbyView net) =>
-        new PanelButton(Localizer.T(UiText.History), () =>
-        {
-            lobbyPage = LobbyPage.History;
-            historyPage = 0;
-        }, net.LobbyGroup is { } group && (group.History.Count > 0 || group.GamesFinished > 0));
-
-    /// <summary>The game's rewards screen with the group's state (<c>NetGame.ShowLobbyProgress</c>); not without the game's menu.</summary>
-    private PanelButton? UnlocksButton(ILobbyView net) =>
-        net.LobbyPlan != null && !menu.GaveUp ? new PanelButton(Localizer.T(UiText.ShowUnlocks), () => menu.OpenRewards()) : null;
-
-    private void AddRulesPage(MenuContent content, ILobbyView net)
+    private void AddRulesPage(MenuContent content, NetGame net)
     {
         var settings = net.LobbySettings;
         var editable = net.IsHost && net.CanChooseSettings;
@@ -299,7 +449,7 @@ internal sealed partial class SteamLobby
     }
 
     /// <summary>Host: one rule moved; ignored when it no longer applies (the mode changed meanwhile).</summary>
-    private static void ChangeRule(ILobbyView net, CustomRule rule, int level)
+    private static void ChangeRule(NetGame net, CustomRule rule, int level)
     {
         var current = net.LobbySettings;
         if (current.Mode == SharedMode.Custom && level >= SettingsCatalog.MinRuleLevel && level <= SettingsCatalog.MaxRuleLevel)
@@ -314,9 +464,11 @@ internal sealed partial class SteamLobby
             GameSettings.ForMode(SharedMode.Custom),
             (settings, rule) => settings.WithRule(rule, RuleDice.Next(SettingsCatalog.MinRuleLevel, SettingsCatalog.MaxRuleLevel + 1)));
 
-    private void AddHistoryPage(MenuContent content, Group group, GroupProgress everything)
+    private void AddHistoryPage(MenuContent content, NetGame net, Group group)
     {
+        var everything = NetGame.NewPlayerProgress;
         var history = group.History;
+        content.Tabs(TableTabs(net));
         content.Title(Localizer.T(UiText.History));
         var summary = history.Count == 0 && group.GamesFinished == 0
             ? Localizer.T(UiText.HistoryEmpty)
@@ -344,12 +496,11 @@ internal sealed partial class SteamLobby
                 new PanelButton(Localizer.T(UiText.HistoryOlder), () => historyPage++, historyPage < pages - 1));
         }
 
-        var back = new PanelButton(Localizer.T(UiText.Back), () =>
+        // Back to the table goes through the tabs, so no back button here.
+        if (!menu.GaveUp)
         {
-            lobbyPage = LobbyPage.Table;
-            shownGame = null;
-        });
-        content.Buttons(!menu.GaveUp ? new[] { new PanelButton(Localizer.T(UiText.ShowUnlocks), () => menu.OpenRewards()), back } : new[] { back });
+            content.Buttons(new PanelButton(Localizer.T(UiText.ShowUnlocks), () => menu.OpenRewards()));
+        }
 
         if (shownGame != null && history.Any(r => r.Id == shownGame.Id))
         {
