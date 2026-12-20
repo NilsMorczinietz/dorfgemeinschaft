@@ -15,7 +15,7 @@ Started without any of these, Dorfromantik is the normal single-player game. **M
 start screen's menu on the left; at the bottom right the mod shows the current table and save game once you sit at one.
 
 <p align="center">
-  <img src="images/start-screen.webp" alt="Start screen with the Multiplayer tab and the current table" width="85%">
+  <img src="images/start-screen.webp" alt="Start screen with the Multiplayer entry and the current table" width="85%">
 </p>
 
 ## Save games

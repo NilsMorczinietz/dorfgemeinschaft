@@ -16,7 +16,7 @@ happens, and for anyone who wants to build, test or improve the mod.
 | [Read-me of the package](../packaging/README.txt) · [Deutsch](../packaging/LIESMICH.txt) | The short version that ships in the ZIP |
 
 <p align="center">
-  <img src="images/start-screen.webp" alt="The game's start screen with the multiplayer tab and the open table" width="80%">
+  <img src="images/start-screen.webp" alt="The game's start screen with the Multiplayer entry and the open table" width="80%">
 </p>
 
 ## How it works
