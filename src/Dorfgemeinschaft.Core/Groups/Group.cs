@@ -417,7 +417,9 @@ public sealed class Group
         }
 
         // One more than any revision this copy knows: the change wins over every copy it has seen.
-        var revision = Members.Count > 0 ? Members.Max(m => m.Revision) + 1 : 1;
+        // Saturating, so that a copy with the highest revision (a forged one, from before copies were checked) cannot break it.
+        var top = Members.Count > 0 ? Members.Max(m => m.Revision) : 0;
+        var revision = top < int.MaxValue ? top + 1 : int.MaxValue;
         var entry = new GroupMember(key, known?.Name ?? name, known?.LastPlayed ?? 0, removed, revision);
         var members = Members.Where(m => m.Key != key).Append(entry);
         return new Group(Id, Created, LastPlayed, members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
@@ -526,7 +528,7 @@ public sealed class Group
         }
 
         return new Group(Id, Created, LastPlayed, Members, Progress, Open, Closed, GamesFinished, BestScore, clean, History,
-            Math.Max(Math.Max(0L, now), TitleChanged + 1), Host);
+            Math.Max(Math.Max(0L, now), TitleChanged < long.MaxValue ? TitleChanged + 1 : long.MaxValue), Host);
     }
 
     /// <summary>
@@ -625,10 +627,71 @@ public sealed class Group
             mine.Host.Length > 0 ? mine.Host : theirs.Host);
     }
 
+    /// <summary>How far a guest's time stamps may lie ahead of the host's clock (clocks differ a little): one day in milliseconds.</summary>
+    public const long MaxClockAhead = 24L * 60 * 60 * 1000;
+
+    /// <summary>
+    /// Host: the part of a guest's copy that may go into the host's copy (<paramref name="host"/>), to merge with it. A
+    /// guest's word counts for what the games left in its copy (placements, progress, finished games), never for who
+    /// belongs to the group or whose it is: the host's members and host stay (a group from before hosts were noted
+    /// also takes members it does not know yet, never removed ones), the host's open game is neither closed nor replaced
+    /// by another, and time stamps from the future (which would win every later merge) are left out.
+    /// </summary>
+    public static Group FromGuest(Group host, Group copy, long now)
+    {
+        if (host == null)
+        {
+            throw new ArgumentNullException(nameof(host));
+        }
+
+        if (copy == null)
+        {
+            throw new ArgumentNullException(nameof(copy));
+        }
+
+        if (host.Id != copy.Id)
+        {
+            throw new ArgumentException("Different groups.", nameof(copy));
+        }
+
+        var latest = Math.Max(0L, now) < long.MaxValue - MaxClockAhead ? Math.Max(0L, now) + MaxClockAhead : long.MaxValue;
+        var hostsOpen = host.Open?.Id;
+        IEnumerable<GroupMember> members = host.Members;
+        if (host.Host.Length == 0)
+        {
+            members = members.Concat(copy.Members
+                .Where(m => !m.Removed && !host.Members.Any(k => k.Key == m.Key))
+                .Select(m => new GroupMember(m.Key, m.Name, Math.Min(m.LastPlayed, latest))));
+        }
+
+        var open = copy.Open;
+        if (open != null && ((host.Open != null && open.Id != host.Open.Id) || open.Started > latest || open.Updated > latest))
+        {
+            open = null;
+        }
+
+        var titled = copy.TitleChanged <= latest;
+        return new Group(
+            copy.Id,
+            host.Created,
+            Math.Min(copy.LastPlayed, latest),
+            MergeMembers(members, Array.Empty<GroupMember>()),
+            copy.Progress,
+            open,
+            copy.Closed.Where(id => id != hostsOpen),
+            copy.GamesFinished,
+            copy.BestScore,
+            titled ? copy.Title : string.Empty,
+            copy.History.Where(r => r.Id != hostsOpen && r.Started <= latest && r.Ended <= latest),
+            titled ? copy.TitleChanged : 0,
+            host.Host);
+    }
+
     /// <summary>
     /// What the host told everyone at the start of a game, taken into this player's copy: members,
-    /// progress, finished games, statistics and whose save game it is. The open game is set up separately; an open game
-    /// the host knows as finished is dropped here.
+    /// progress, finished games, statistics and (for a copy that does not know yet) whose save game it is. The open game
+    /// is set up separately; an open game the host knows as finished is dropped here. Only for the group's own host
+    /// (<see cref="GroupDesk.BeginAsGuest"/> checks that).
     /// </summary>
     public Group TakeOver(Group header)
     {
@@ -664,7 +727,8 @@ public sealed class Group
             title.Title,
             history,
             title.Changed,
-            header.Host.Length > 0 ? header.Host : Host);
+            // A copy's host never changes; one without a host yet (saved before hosts were noted) takes the table's.
+            Host.Length > 0 ? Host : header.Host);
     }
 
     /// <summary>

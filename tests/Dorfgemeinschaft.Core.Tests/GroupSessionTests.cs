@@ -60,6 +60,44 @@ public partial class SessionTests
     }
 
     [Fact]
+    public void AGuestsSecondCopyOfTheSameGroupIsIgnored()
+    {
+        // A modified guest answers every offer with another copy: each one taken in would make a new offer, and the start waits.
+        var table = GroupTable("Anna");
+        table.Clients[0].CopyProvider = _ => null;
+        var raw = table.Network.Connect();
+        raw.SendRaw(MessageCodec.Encode(new HelloMessage(Protocol.ProtocolVersion.Current, "0.1.0", "1.2.3.3", "Mallory")));
+        table.Pump();
+
+        foreach (var moves in new[] { 5, 6 })
+        {
+            var number = table.Host.OfferGroup(GroupPlan.Continue, GroupTests.Sample(moves: 3));
+            raw.SendRaw(MessageCodec.Encode(new GroupReplyMessage(number, copyFollows: true)));
+            foreach (var part in DocumentAssembler.Split(DocumentKind.GroupCopy, GroupCodec.EncodeCopy(number, GroupTests.Sample(moves))))
+            {
+                raw.SendRaw(MessageCodec.Encode(part));
+            }
+
+            table.Pump();
+        }
+
+        Assert.True(table.Host.TryTakeCopy(out var copy));
+        Assert.Equal(5, copy.Group.Open!.Length);
+        Assert.False(table.Host.TryTakeCopy(out _));
+        Assert.True(table.Host.GroupsSettled);
+    }
+
+    [Fact]
+    public void AGuestKnowsTheHostsKeyFromTheConnectionOrElseFromItsName()
+    {
+        var table = GroupTable("Anna");
+        Assert.Equal(SessionIdentity.KeyForName(table.Clients[0].Seats[HostSession.LocalPlayer].Name), table.Clients[0].HostKey);
+
+        var given = new ClientSession(table.Network.Connect(), new Support.FakeGame(), new SessionIdentity("0.1.0", "1.2.3.3", "Ben"), hostKey: "steam:42");
+        Assert.Equal("steam:42", given.HostKey);
+    }
+
+    [Fact]
     public void AGuestWhoNeverAnswersHoldsUpTheStartOnlyForAWhile()
     {
         var table = GroupTable("Anna");

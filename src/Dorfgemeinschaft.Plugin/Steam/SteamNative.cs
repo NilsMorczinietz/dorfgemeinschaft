@@ -110,7 +110,8 @@ internal static class SteamNative
     [return: MarshalAs(UnmanagedType.I1)]
     public static extern bool IsOverlayEnabled(IntPtr utils);
 
-    // --- ISteamNetworkingMessages: reliable messages between Steam users, relayed by Steam (no IP addresses exchanged) ---
+    // --- ISteamNetworkingMessages: reliable messages between Steam users, relayed by Steam (direct routes are switched
+    // off in SteamLobby.ConnectToSteam, so no IP addresses are exchanged) ---
 
     /// <summary>Size of SteamNetworkingIdentity (packed, 4 + 4 + 128 bytes).</summary>
     public const int IdentitySize = 136;
@@ -141,6 +142,16 @@ internal static class SteamNative
     /// <summary>Starts connecting to Steam's relay network ahead of the first message, which otherwise waits for it.</summary>
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "SteamAPI_ISteamNetworkingUtils_InitRelayNetworkAccess")]
     public static extern void InitRelayNetworkAccess(IntPtr networkingUtils);
+
+    /// <summary>k_ESteamNetworkingConfig_P2P_Transport_ICE_Enable: whether peers may connect directly (ICE/STUN), which shows each their IP address.</summary>
+    public const int ConfigP2PTransportIceEnable = 104;
+
+    /// <summary>k_nSteamNetworkingConfig_P2P_Transport_ICE_Enable_Disable: only Steam's relays (SDR), no direct route.</summary>
+    public const int IceDisable = 0;
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "SteamAPI_ISteamNetworkingUtils_SetGlobalConfigValueInt32")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool SetGlobalConfigValueInt32(IntPtr networkingUtils, int configValue, int value);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "SteamAPI_SteamNetworkingIdentity_Clear")]
     public static extern void IdentityClear(IntPtr identity);

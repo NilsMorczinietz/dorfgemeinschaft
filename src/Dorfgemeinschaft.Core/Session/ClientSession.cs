@@ -66,11 +66,17 @@ public sealed class ClientSession
     private readonly List<PlacementRecord> placements = new List<PlacementRecord>();
     private readonly List<string> placers = new List<string>();
     private GroupStart? pendingStart;
+    private readonly string? hostKey;
     private double partTokens = PartsPerSecond;
     private long partsRefilledAt;
 
-    public ClientSession(INetTransport transport, IGameAdapter game, SessionIdentity identity, Action<string>? log = null, Func<long>? clock = null)
+    /// <param name="hostKey">
+    /// The host's key in groups as the connection knows it (Steam: the lobby owner's Steam ID); null: taken from the
+    /// host's name, as the host keys players in direct games.
+    /// </param>
+    public ClientSession(INetTransport transport, IGameAdapter game, SessionIdentity identity, Action<string>? log = null, Func<long>? clock = null, string? hostKey = null)
     {
+        this.hostKey = hostKey != null && Group.IsPlayerKey(hostKey) ? hostKey : null;
         this.transport = transport ?? throw new ArgumentNullException(nameof(transport));
         this.game = game ?? throw new ArgumentNullException(nameof(game));
         this.identity = identity ?? throw new ArgumentNullException(nameof(identity));
@@ -115,6 +121,12 @@ public sealed class ClientSession
 
     /// <summary>The latest placement applied here and who made it, for display.</summary>
     public PlacementMark? LastPlacement { get; private set; }
+
+    /// <summary>
+    /// The host's key in groups: from the connection, or (direct games) from the host's name; null until known. A group
+    /// copy follows only its own host (<see cref="GroupDesk.BeginAsGuest"/>).
+    /// </summary>
+    public string? HostKey => hostKey ?? (names[HostSession.LocalPlayer] is { } name ? SessionIdentity.KeyForName(name) : null);
 
     /// <summary>Seats at the table, including empty ones; 0 until the host has sent the first seat list.</summary>
     public int PlayerCount { get; private set; }
@@ -365,6 +377,12 @@ public sealed class ClientSession
                 if (!GroupCodec.TryDecodeStart(document, out pendingStart))
                 {
                     Abort("The host sent malformed group data.");
+                }
+                else if (State == ClientState.Resyncing && Start != null && (pendingStart!.Group.Id != Start.Group.Id || pendingStart.GameId != Start.GameId))
+                {
+                    // Catching up is the same game again: a host that sends another one is not playing it.
+                    pendingStart = null;
+                    Abort("The host sent another group's game while catching up.");
                 }
 
                 break;

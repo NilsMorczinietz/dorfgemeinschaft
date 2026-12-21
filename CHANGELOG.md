@@ -5,6 +5,18 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-21
+
+### Security
+- Games over Steam go through Steam's relays only: the mod switches off direct connections, so players no longer see
+  each other's IP address, whatever their Steam settings say.
+- A guest's copy of a save game can no longer change who belongs to it, whose it is or its unfinished game: the host
+  takes in only what the games left in it (placements, progress, finished games), and only from a member. Time stamps
+  from the future are left out, so a copy cannot fix a name or a removal for good.
+- A table can no longer rewrite a save game that belongs to another host: the guest plays, but its copy stays as it
+  was, and it sends its copy only to the save game's own host.
+- A guest sends its copy of a save game once per game; further copies are ignored, so they cannot hold up the start.
+
 ## [0.5.1] - 2026-12-21
 
 ### Fixed
@@ -160,7 +172,8 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
 
-[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.2
 [0.5.1]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.1
 [0.5.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.0
 [0.4.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.4.0

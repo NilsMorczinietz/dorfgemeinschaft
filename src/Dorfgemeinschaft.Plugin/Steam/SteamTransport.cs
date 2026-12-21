@@ -291,6 +291,9 @@ internal sealed class SteamTransport : INetTransport
     /// <summary>A player's key in groups: their Steam ID, the same on every computer and in every name.</summary>
     public static string KeyFor(ulong steamId) => "steam:" + steamId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>Guest: the group key of the host (the lobby owner at joining); null for the host's own transport.</summary>
+    public string? HostKey => isHost ? null : KeyFor(hostId);
+
     /// <summary>The group key of a peer; null for a peer this transport does not know.</summary>
     public string? KeyOf(int peer) => TryGetSteamId(peer, out var steamId) ? KeyFor(steamId) : null;
 

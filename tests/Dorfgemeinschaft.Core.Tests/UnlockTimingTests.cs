@@ -136,7 +136,7 @@ public class UnlockTimingTests
 
         // A guest's own copy follows the host's rule, whatever it said before.
         var guest = new GroupDesk(new[] { WithRule(Sample(moves: 4), UnlockTiming.AtOnce) }, "steam:2");
-        guest.BeginAsGuest(heard, begun.Seed, 2_000);
+        guest.BeginAsGuest(heard!, host.OwnKey, begun.Seed, 2_000);
         Assert.Equal(UnlockTiming.NextGame, guest.Current!.Open!.Unlocks);
 
         // It stays through the evening and until the game ends.
@@ -168,7 +168,7 @@ public class UnlockTimingTests
 
             // A guest without a copy of the group takes it from the start.
             var guest = new GroupDesk(Array.Empty<Group>(), "name:ben");
-            guest.BeginAsGuest(begun.Start, begun.Seed, 1_000);
+            guest.BeginAsGuest(begun.Start, host.OwnKey, begun.Seed, 1_000);
             Assert.Equal(unlocks, guest.Current!.Open!.Unlocks);
         }
     }
@@ -206,9 +206,9 @@ public class UnlockTimingTests
 
         var desk = new GroupDesk(new[] { hosts }, "steam:1");
         desk.Suggest(new[] { "steam:1", "steam:2" });
-        Assert.True(desk.TakeCopy("steam:2", guests));
+        Assert.True(desk.TakeCopy("steam:2", guests, 10_000));
         Assert.Equal(UnlockTiming.NextGame, desk.Selected!.Open!.Unlocks);
-        Assert.False(desk.TakeCopy("steam:2", guests));
+        Assert.False(desk.TakeCopy("steam:2", guests, 10_000));
     }
 
     [Theory]

@@ -262,7 +262,7 @@ internal sealed partial class NetGame
         adapter.Starting += OnGameStarting;
         if (client != null)
         {
-            client.CopyProvider = offer => desk.CopyFor(offer);
+            client.CopyProvider = offer => desk.CopyFor(offer, client.HostKey);
         }
     }
 
@@ -311,7 +311,7 @@ internal sealed partial class NetGame
 
         while (session.TryTakeCopy(out var copy))
         {
-            var taken = desk.TakeCopy(copy.Key, copy.Group);
+            var taken = desk.TakeCopy(copy.Key, copy.Group, Now());
             Plugin.Log.LogInfo($"Groups: {(taken ? "took in" : "ignored")} the copy of player {copy.Seat + 1} (open game: {copy.Group.Open?.Length.ToString(CultureInfo.InvariantCulture) ?? "none"}).");
         }
 
@@ -400,7 +400,14 @@ internal sealed partial class NetGame
             return;
         }
 
-        desk.BeginAsGuest(start, seed, Now(), settings);
+        if (!desk.BeginAsGuest(start, client.HostKey, seed, Now(), settings))
+        {
+            // Somebody else's save game, or a table that claims another host: played, but no copy changes.
+            Plugin.Log.LogWarning("Groups: the table's save game belongs to another host; this game is not saved here.");
+            groupGameStarted = false;
+            return;
+        }
+
         groupGameStarted = true;
         startedUnlocks = start.Unlocks;
         startedPlan ??= client.Offer?.Plan ?? (start.MovesToRestore > 0 ? GroupPlan.Continue : GroupPlan.NewGame);

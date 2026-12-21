@@ -278,7 +278,9 @@ internal sealed partial class NetGame : MonoBehaviour
         }
         else
         {
-            client = new ClientSession(transport, game, identity, log);
+            // Over Steam the host is the lobby owner, known by Steam ID; locally by its name (the session's default).
+            var hostKey = transport is Steam.SteamTransport steamClient ? steamClient.HostKey : null;
+            client = new ClientSession(transport, game, identity, log, hostKey: hostKey);
         }
 
         OpenGroups(identity);

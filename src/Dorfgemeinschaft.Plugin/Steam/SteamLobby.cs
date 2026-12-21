@@ -252,7 +252,19 @@ internal sealed partial class SteamLobby : MonoBehaviour
         joined = new CallResult<LobbyEnter>(OnLobbyJoined);
         joinRequested = Callback<GameLobbyJoinRequested>.Create(request => Join(request.LobbyId));
         lobbyDataUpdated = Callback<LobbyDataUpdate>.Create(OnLobbyData);
-        SteamNative.InitRelayNetworkAccess(SteamNative.NetworkingUtils());
+        // Relays only: a direct route (ICE) would show the players each other's IP address, depending on each one's Steam
+        // settings. Set before anything is sent or accepted; the game itself has no other networking.
+        var networkingUtils = SteamNative.NetworkingUtils();
+        if (SteamNative.SetGlobalConfigValueInt32(networkingUtils, SteamNative.ConfigP2PTransportIceEnable, SteamNative.IceDisable))
+        {
+            Plugin.Log.LogInfo("Multiplayer: direct connections are off, messages go through Steam's relays only.");
+        }
+        else
+        {
+            Plugin.Log.LogWarning("Multiplayer: Steam refused to switch off direct connections; IP addresses may be visible to other players.");
+        }
+
+        SteamNative.InitRelayNetworkAccess(networkingUtils);
         stage = Stage.Idle;
         Plugin.Log.LogInfo("Multiplayer: connected to Steam.");
 

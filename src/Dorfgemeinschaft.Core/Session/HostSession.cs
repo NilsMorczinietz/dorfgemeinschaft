@@ -694,6 +694,14 @@ public sealed class HostSession
         }
 
         player.AnsweredOffer = number;
+
+        // One copy per group and player: a guest sends its copy once anyway, and each copy taken in makes a new offer.
+        if (!player.CopiesSent.Add(group.Id))
+        {
+            log("Player " + Int(player.Index) + " sent another copy of the group; ignored.");
+            return;
+        }
+
         copies.Enqueue(new ReceivedCopy(player.Index, player.Key, group));
         log("Player " + Int(player.Index) + " sent a copy of the group.");
     }
@@ -1291,6 +1299,9 @@ public sealed class HostSession
 
         /// <summary>Number of the offer this player is sending a copy for; -1 for none.</summary>
         public int CopyFor { get; set; } = -1;
+
+        /// <summary>Groups this player has sent a copy of (at most one each).</summary>
+        public HashSet<Guid> CopiesSent { get; } = new HashSet<Guid>();
 
         public long OfferSentAt { get; set; }
 

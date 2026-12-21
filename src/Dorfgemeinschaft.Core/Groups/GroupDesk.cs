@@ -30,6 +30,9 @@ public sealed class GroupDesk
         }
     }
 
+    /// <summary>This player's key (as in <see cref="Group.Host"/> and the member list).</summary>
+    public string OwnKey => ownKey;
+
     /// <summary>Every group of this computer, the most recently played first.</summary>
     public IReadOnlyList<Group> Groups => groups.Values.OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Id).ToList();
 
@@ -102,26 +105,35 @@ public sealed class GroupDesk
     }
 
     /// <summary>
-    /// Host: takes in a guest's copy of the selected group. Only a member's copy counts (a member
-    /// in the host's copy, or in the guest's own one: somebody who played on with others of the
-    /// group meanwhile); a player who never played with the group cannot bring anything into it.
+    /// Host: takes in a guest's copy of the selected group. Only a member's copy counts, by the host's own copy (for a
+    /// group from before hosts were noted also by the guest's own one: somebody who played on with others of the group
+    /// meanwhile); a player who never played with the group cannot bring anything into it. Even a member's copy brings
+    /// only what the games left in it (<see cref="Group.FromGuest"/>): who belongs to the group stays the host's to say.
     /// </summary>
+    /// <param name="now">The host's clock (Unix milliseconds): time stamps from further ahead are not taken.</param>
     /// <returns>True when the selected group changed (offer it again).</returns>
-    public bool TakeCopy(string? key, Group copy)
+    public bool TakeCopy(string? key, Group copy, long now)
     {
         var selected = Selected;
-        if (copy == null || selected == null || copy.Id != selected.Id || !(selected.IsMember(key) || copy.IsMember(key)))
+        if (copy == null || selected == null || copy.Id != selected.Id)
         {
             return false;
         }
 
-        if (Group.AddsNothing(selected.Summary(), copy))
+        var member = selected.IsMember(key) || (selected.Host.Length == 0 && !selected.IsRemoved(key) && copy.IsMember(key));
+        if (!member)
+        {
+            return false;
+        }
+
+        var taken = Group.FromGuest(selected, copy, now);
+        if (Group.AddsNothing(selected.Summary(), taken))
         {
             return false;
         }
 
         // The guest's copy cannot make anyone else the host.
-        var merged = Group.Merge(selected, copy);
+        var merged = Group.Merge(selected, taken);
         Put(merged.Host == selected.Host ? merged : merged.WithHost(selected.Host));
         return true;
     }
@@ -173,16 +185,25 @@ public sealed class GroupDesk
         return begun;
     }
 
-    /// <summary>Guest: the own copy of the offered group, if it holds anything the host's lacks; else null.</summary>
-    public Group? CopyFor(GroupOffer offer)
+    /// <summary>
+    /// Guest: the own copy of the offered group, if it holds anything the host's lacks; else null. Only for the group's
+    /// own host: anybody else who names it (its id is no secret among friends) learns nothing from this player.
+    /// </summary>
+    /// <param name="hostKey">The key of the table's host, as the connection knows it (null: unknown).</param>
+    public Group? CopyFor(GroupOffer offer, string? hostKey)
     {
         var mine = offer?.Group != null ? Find(offer.Group.Id) : null;
-        return mine != null && !Group.AddsNothing(offer!.Group!, mine) ? mine : null;
+        return mine != null && IsTableOf(mine, hostKey) && !Group.AddsNothing(offer!.Group!, mine) ? mine : null;
     }
 
-    /// <summary>Guest: the host started a game (or this player rebuilds it); the own copy follows the host's.</summary>
+    /// <summary>
+    /// Guest: the host started a game (or this player rebuilds it); the own copy follows the host's. Only the group's own
+    /// host is followed: a table that names somebody else's group, or claims another host, changes no copy and saves nothing.
+    /// </summary>
+    /// <param name="hostKey">The key of the table's host, as the connection knows it (null: unknown).</param>
     /// <param name="settings">How the game is played, from the host's start (null: Classic).</param>
-    public void BeginAsGuest(GroupStart start, int seed, long now, GameSettings? settings = null)
+    /// <returns>False when the copy does not follow this table (the game is played, but nothing of it is saved).</returns>
+    public bool BeginAsGuest(GroupStart start, string? hostKey, int seed, long now, GameSettings? settings = null)
     {
         if (start == null)
         {
@@ -190,6 +211,12 @@ public sealed class GroupDesk
         }
 
         var known = Find(start.Group.Id);
+        if (!IsTableOf(start.Group, hostKey) || (known != null && !IsTableOf(known, hostKey)))
+        {
+            currentId = null;
+            return false;
+        }
+
         var group = known != null ? known.TakeOver(start.Group) : start.Group;
 
         // The host's summary names the open game without its placements; this copy records its own.
@@ -203,7 +230,12 @@ public sealed class GroupDesk
         var started = start.Group.Open is { } hosts && hosts.Id == start.GameId ? hosts.Started : (long?)null;
         Put(group.StartGame(start.GameId, seed, start.StartProgress, now, start.Unlocks, settings, started));
         currentId = group.Id;
+        return true;
     }
+
+    /// <summary>True when the table of <paramref name="hostKey"/> may speak for this copy: its own host's, or any for a copy without one.</summary>
+    private static bool IsTableOf(Group group, string? hostKey) =>
+        group.Host.Length == 0 || (hostKey != null && group.Host == hostKey);
 
     /// <summary>Somebody new took a seat in the running game.</summary>
     public void UpdateMembers(IEnumerable<GroupMember> members)
