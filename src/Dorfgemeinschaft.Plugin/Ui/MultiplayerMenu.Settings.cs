@@ -57,6 +57,9 @@ internal sealed partial class MultiplayerMenu
         private Sprite? titleShadow;
         private AudioClipOptions? tabHover;
 
+        /// <summary>The game's tabs' sound for a click that does nothing (a tab that cannot be chosen).</summary>
+        private AudioClipOptions? tabInvalid;
+
         /// <summary>The mode tabs and rule rows; what is missing falls back to plain buttons and rows.</summary>
         private void FindSettingsParts(Transform holder)
         {
@@ -72,6 +75,7 @@ internal sealed partial class MultiplayerMenu
                     modeTabs[mode] = template;
                     tabClick ??= source.clickSound;
                     tabHover ??= source.hoverSound;
+                    tabInvalid ??= source.clickInvalidSound;
                 }
             }
 
@@ -98,6 +102,9 @@ internal sealed partial class MultiplayerMenu
         private void PlayClick() => Play(tabClick);
 
         private void PlayHover() => Play(tabHover);
+
+        /// <summary>A click on a tab without an action, as the game's tabs answer it: the chosen one clicks, another sounds invalid.</summary>
+        private Action IdleClick(bool selected) => () => Play(selected ? tabClick : tabInvalid);
 
         /// <summary>
         /// The tab row over a table: the mode tabs on the left, the table's pages on the right (an icon and a count,
@@ -148,7 +155,7 @@ internal sealed partial class MultiplayerMenu
             {
                 var tab = tabs.Modes[i];
                 var copy = Place(modeTabs[tab.Mode].Root, row.transform);
-                Wire(modeTabs[tab.Mode].Dress(copy, tab.Selected, tab.Click != null, alternate: i % 2 == 1, () => Play(tabHover)), tab.Click);
+                Wire(modeTabs[tab.Mode].Dress(copy, tab.Selected, tab.Click != null, alternate: i % 2 == 1, () => Play(tabHover), IdleClick(tab.Selected)), tab.Click);
             }
 
             // The pages stand apart at the right edge.
@@ -160,7 +167,7 @@ internal sealed partial class MultiplayerMenu
             {
                 var page = tabs.Pages[i];
                 var copy = Place(pageLook.Root, row.transform);
-                var button = pageLook.Dress(copy, page.Selected, page.Click != null, alternate: i % 2 == 1, () => Play(tabHover));
+                var button = pageLook.Dress(copy, page.Selected, page.Click != null, alternate: i % 2 == 1, () => Play(tabHover), IdleClick(page.Selected));
                 DressPage(copy, page, pageLook.Size);
                 Wire(button, page.Click);
             }
@@ -519,7 +526,7 @@ internal sealed partial class MultiplayerMenu
             }
 
             /// <summary>Sets a placed copy up for one tab; returns its button, null when it is not to be chosen.</summary>
-            public Button? Dress(GameObject copy, bool selected, bool clickable, bool alternate, Action hoverSound)
+            public Button? Dress(GameObject copy, bool selected, bool clickable, bool alternate, Action hoverSound, Action idleClickSound)
             {
                 var root = copy.transform;
                 var element = copy.GetComponent<LayoutElement>() ?? copy.AddComponent<LayoutElement>();
@@ -568,7 +575,7 @@ internal sealed partial class MultiplayerMenu
                 whole.alpha = !clickable && !selected ? 0.55f : 1f;
 
                 var biome = root.Find("Background")?.GetComponent<Ui_BiomeAffected>();
-                copy.AddComponent<ModeTabLook>().Initialize(biome, resting, hover, selected, clickable, hoverSound);
+                copy.AddComponent<ModeTabLook>().Initialize(biome, resting, hover, selected, clickable, hoverSound, idleClickSound);
                 if (!clickable)
                 {
                     return null;

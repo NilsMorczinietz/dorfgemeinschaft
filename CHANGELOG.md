@@ -5,10 +5,15 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-21
+
 ### Fixed
 - On the history and players pages the last button no longer runs into the GitHub button in the corner: the history
   shows five games per page with turning pages and the rewards in one row, the players page four players per page.
   The button to the save game's challenges is called "Rewards" now, like the game's screen it opens.
+- The multiplayer screen's buttons click like the game's again: the buttons, the "+" card, the menu entry and the
+  buttons of questions had lost the game's click sound. The tabs sound like the game's too: on every tab under the
+  pointer, a click on the chosen one, and the game's "invalid" sound for one that cannot be chosen.
 
 ## [0.5.0] - 2026-12-20
 
@@ -155,7 +160,8 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
 
-[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.1
 [0.5.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.0
 [0.4.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.4.0
 [0.3.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.3.0

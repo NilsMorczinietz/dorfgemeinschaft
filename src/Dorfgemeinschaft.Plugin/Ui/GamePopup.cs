@@ -134,8 +134,7 @@ internal sealed class GamePopup
             var index = i;
 
             // The button calls its click event from Start on; what it does is looked up at the click.
-            buttons[i].clickEvent = new UnityEvent();
-            buttons[i].clickEvent.AddListener(() => clicks[index]?.Invoke());
+            GameButtonClick.Set(buttons[i], () => clicks[index]?.Invoke());
         }
 
         if (input != null)

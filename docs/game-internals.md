@@ -191,7 +191,12 @@ The start screen's mode tab ("Classic Mode", top right) is `UI_HalfRow_Title_H2_
 (`TranslucentImage` with `UI_512x512_steep_half_hexagon_left_filled`, sliced; `Ui_BiomeAffected` with modifier `Lighter`)
 and `Label_CurrentGame` (OpenSans-ExtraBold 42). The bug report button below it
 (`BugReportingScreen`) is shown only on the start screen by `SetVisibleWhileOnNavigationBar`. `ButtonSound` (on the
-navigation entries) holds the menu's `clickSound`/`hoverSound`; `AudioManager.Instance.PlayGlobalSound` plays them.
+navigation entries and every `ButtonManager` button of the menus: `Menu_Click`/`Menu_Hover`) subscribes in `Awake` to the
+button's `clickEvent`/`hoverEvent`; `AudioManager.Instance.PlayGlobalSound` plays them. A copy whose `clickEvent` is
+replaced loses its click sound, so the mod keeps the event and switches its stored actions off (`GameButtonClick`).
+The tabs (`UiTab.OnPointerEnter`/`Submit`) sound on every pointer entry and on every click: `clickSound` on the chosen
+tab too, `clickInvalidSound` (`Tile_PlacementInvalid`) on a disabled one. `UiIconButton` plays its own sounds after
+`onClick`, so a replaced `onClick` keeps them. Save cards (`SaveGameUi`) and the rule sliders make no sound.
 
 Networking (`UnityEngine.UnityWebRequestModule`) is stripped to `UnityWebRequest.Get`, `SendWebRequest`, `timeout`,
 `redirectLimit`, `result`, `responseCode`, `error`, `downloadedBytes`, `Abort` and `DownloadHandlerBuffer` with

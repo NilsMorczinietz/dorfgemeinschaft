@@ -12,7 +12,7 @@ namespace Dorfgemeinschaft.Plugin.Ui;
 /// icon at rest (crossfaded, as the game's <c>UiIconButton</c> does). Eased by hand
 /// every frame, so a tab the menu redraws away leaves nothing running behind.
 /// </summary>
-internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, ISelectHandler, IDeselectHandler
+internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler, ISelectHandler, IDeselectHandler
 {
     /// <summary>As the game's icon buttons (<c>transitionDuration</c>).</summary>
     private const float Seconds = 0.25f;
@@ -21,6 +21,7 @@ internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointe
     private CanvasGroup? hoverIcon;
     private CanvasGroup? restingIcon;
     private Action? hoverSound;
+    private Action? idleClickSound;
     private bool selected;
     private bool interactive;
     private bool pointed;
@@ -28,7 +29,12 @@ internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointe
     private float shown;
     private UiColorModifier applied = UiColorModifier.None;
 
-    public void Initialize(Ui_BiomeAffected? biome, CanvasGroup? resting, CanvasGroup? hover, bool isSelected, bool canChoose, Action? onHover)
+    /// <param name="onIdleClick">
+    /// The sound of a click on a tab without an action, as the game's tabs answer it: the chosen tab clicks,
+    /// one that cannot be chosen sounds invalid.
+    /// </param>
+    public void Initialize(
+        Ui_BiomeAffected? biome, CanvasGroup? resting, CanvasGroup? hover, bool isSelected, bool canChoose, Action? onHover, Action? onIdleClick = null)
     {
         background = biome;
         restingIcon = resting;
@@ -36,12 +42,22 @@ internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointe
         selected = isSelected;
         interactive = canChoose;
         hoverSound = onHover;
+        idleClickSound = onIdleClick;
         Apply();
     }
 
     public void OnPointerEnter(PointerEventData eventData) => Highlight(ref pointed, true);
 
     public void OnPointerExit(PointerEventData eventData) => Highlight(ref pointed, false);
+
+    /// <summary>A tab with an action has its button, which plays the click; this answers the others.</summary>
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (!interactive)
+        {
+            idleClickSound?.Invoke();
+        }
+    }
 
     public void OnSelect(BaseEventData eventData) => Highlight(ref focused, true);
 
@@ -69,9 +85,10 @@ internal sealed class ModeTabLook : MonoBehaviour, IPointerEnterHandler, IPointe
 
     private void Highlight(ref bool flag, bool on)
     {
-        var before = Highlighted;
+        // Like the game's tabs, every tab sounds when the pointer comes onto it: chosen, choosable or not.
+        var before = pointed || focused;
         flag = on;
-        if (!before && Highlighted && !selected)
+        if (!before && (pointed || focused))
         {
             hoverSound?.Invoke();
         }

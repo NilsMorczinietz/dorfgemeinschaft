@@ -28,11 +28,6 @@
   <img src="docs/images/in-game.webp" alt="A shared game: the player on turn moves the tile across everyone's board" width="88%">
 </p>
 
-> [!NOTE]
-> **Preview.** Version 0.5.0 is a public preview, built for Dorfromantik 1.2.3.3 on Windows. Games between
-> several instances are tested automatically on every change; a full game between two Steam accounts is the last check
-> still open, so please [report](https://github.com/NilsMorczinietz/dorfgemeinschaft/issues/new/choose) anything odd.
-
 ## Features
 
 - **One landscape, taking turns.** Up to four players place tiles in turn on a shared game; the host may begin alone

@@ -401,8 +401,7 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
 
         var manager = copy.GetComponent<ButtonManager>();
         SetButtonText(manager, Localizer.T(UiText.MenuEntry));
-        manager.clickEvent = new UnityEvent();
-        manager.clickEvent.AddListener(() => menu.SwitchToScreen(ScreenType));
+        GameButtonClick.Set(manager, () => menu.SwitchToScreen(ScreenType));
         var button = copy.GetComponent<Button>();
         button.onClick = new Button.ButtonClickedEvent();
 
@@ -1067,8 +1066,7 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
                     var copy = Place(card, grid.transform);
                     var manager = copy.GetComponentInChildren<ButtonManager>(true);
                     var click = definition.Click;
-                    manager.clickEvent = new UnityEvent();
-                    manager.clickEvent.AddListener(() => click());
+                    GameButtonClick.Set(manager, () => click());
                 }
                 else
                 {
@@ -1215,8 +1213,7 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
                 var manager = copy.GetComponent<ButtonManager>();
                 SetButtonText(manager, definition.Label);
                 var click = definition.Click;
-                manager.clickEvent = new UnityEvent();
-                manager.clickEvent.AddListener(() => click());
+                GameButtonClick.Set(manager, () => click());
 
                 var unityButton = copy.GetComponent<Button>();
                 unityButton.interactable = definition.Enabled;
