@@ -290,7 +290,7 @@ public static class UiStrings
         [UiText.No] = T("No", "Nein"),
         [UiText.HomeInLobby] = T("At the table · {0}/{1}", "Am Tisch · {0}/{1}"),
         [UiText.HomeInGame] = T("Game running · {0}/{1}", "Partie läuft · {0}/{1}"),
-        [UiText.ShowUnlocks] = T("Unlocks", "Freischaltungen"),
+        [UiText.ShowUnlocks] = T("Rewards", "Belohnungen"),
         [UiText.ModeClassic] = T("Classic Mode", "Klassischer Modus"),
         [UiText.ModeQuick] = T("Quick Mode", "Schneller Modus"),
         [UiText.ModeHard] = T("Hard Mode", "Schwieriger Modus"),

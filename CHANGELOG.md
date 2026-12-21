@@ -5,6 +5,11 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Fixed
+- On the history and players pages the last button no longer runs into the GitHub button in the corner: the history
+  shows five games per page with turning pages and the rewards in one row, the players page four players per page.
+  The button to the save game's challenges is called "Rewards" now, like the game's screen it opens.
+
 ## [0.5.0] - 2026-12-20
 
 ### Changed

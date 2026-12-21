@@ -79,7 +79,7 @@ join that save game any more, not even as the host's Steam friend. Guests see th
 
 **History** lists the save game's games, newest first: mode, date, points and tiles, and above them the number of
 finished games, the best and the average score. Click a game for its details: when it ended, the rules it was played
-with, what it unlocked and each player's tiles and points. **Unlocks** there (or the game's own **Rewards** screen while
+with, what it unlocked and each player's tiles and points. **Rewards** there (or the game's own **Rewards** screen while
 at a table) shows the save game's challenges and unlocks. Latecomers can be invited during the game: they get a seat
 of their own while the table has room (or the seat of someone who left) and catch up.
 

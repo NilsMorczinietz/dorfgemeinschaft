@@ -19,11 +19,14 @@ namespace Dorfgemeinschaft.Plugin.Steam;
 /// </summary>
 internal sealed partial class SteamLobby
 {
-    /// <summary>Games per page of the history: with the summary and two rows of buttons, the screen is full.</summary>
-    private const int HistoryPerPage = 6;
+    /// <summary>
+    /// Games per page of the history: with the summary and one row of buttons, the page ends above the
+    /// GitHub button in the screen's corner (16:10 is the tallest the game lays out).
+    /// </summary>
+    private const int HistoryPerPage = 5;
 
-    /// <summary>Players per page of the players page, as many as rows of the history.</summary>
-    private const int MembersPerPage = 6;
+    /// <summary>Players per page of the players page: with the hint and two rows of buttons, it ends above the GitHub button.</summary>
+    private const int MembersPerPage = 4;
 
     /// <summary>The modes a group can play together, in the order of the game's tabs.</summary>
     private static readonly SharedMode[] TableModes = { SharedMode.Classic, SharedMode.Quick, SharedMode.Hard, SharedMode.Custom };
@@ -489,17 +492,23 @@ internal sealed partial class SteamLobby
                 () => shownGame = shown));
         }
 
+        // One row of buttons, so the page stays clear of the GitHub button: turning pages, then the group's
+        // rewards. Back to the table goes through the tabs, so no back button here.
+        var buttons = new List<PanelButton>();
         if (pages > 1)
         {
-            content.Buttons(
-                new PanelButton(Localizer.T(UiText.HistoryNewer), () => historyPage--, historyPage > 0),
-                new PanelButton(Localizer.T(UiText.HistoryOlder), () => historyPage++, historyPage < pages - 1));
+            buttons.Add(new PanelButton(Localizer.T(UiText.HistoryNewer), () => historyPage--, historyPage > 0));
+            buttons.Add(new PanelButton(Localizer.T(UiText.HistoryOlder), () => historyPage++, historyPage < pages - 1));
         }
 
-        // Back to the table goes through the tabs, so no back button here.
         if (!menu.GaveUp)
         {
-            content.Buttons(new PanelButton(Localizer.T(UiText.ShowUnlocks), () => menu.OpenRewards()));
+            buttons.Add(new PanelButton(Localizer.T(UiText.ShowUnlocks), () => menu.OpenRewards()));
+        }
+
+        if (buttons.Count > 0)
+        {
+            content.Buttons(buttons.ToArray());
         }
 
         if (shownGame != null && history.Any(r => r.Id == shownGame.Id))
