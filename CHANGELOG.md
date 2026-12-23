@@ -5,6 +5,8 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 - The rules at a glance in a shared game: the question mark below the game's menu icon (top left) opens a small card
   with what gives points and tiles, what counts as matching and perfect, and when the game ends. A second click, or a
@@ -190,7 +192,8 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
 
-[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.6.0
 [0.5.3]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.3
 [0.5.2]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.2
 [0.5.1]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.1
