@@ -40,7 +40,15 @@ internal sealed partial class MultiplayerMenu
         /// <summary>A page tab is this much narrower than a mode tab, so the two groups stand visibly apart.</summary>
         private const float PageTabNarrowing = 20f;
 
+        /// <summary>Between the mode tabs and the page tabs at least.</summary>
+        private const float TabGroupGap = 24f;
+
         private const float PageIconSize = 46f;
+
+        /// <summary>As in the game's settings.</summary>
+        private const float ToggleRowHeight = 70f;
+
+        private const float ToggleTextSize = 36f;
 
         /// <summary>The statistics icon is drawn in a hexagon: a little larger than the figures to look as big.</summary>
         private const float PageStatsSize = 60f;
@@ -48,6 +56,9 @@ internal sealed partial class MultiplayerMenu
         private readonly Dictionary<SharedMode, TabTemplate> modeTabs = new Dictionary<SharedMode, TabTemplate>();
         private readonly Dictionary<CustomRule, GameObject> ruleRows = new Dictionary<CustomRule, GameObject>();
         private AudioClipOptions? tabClick;
+
+        /// <summary>A check box row of the game's own settings ("Fullscreen"); null if the game has none as expected.</summary>
+        private GameObject? toggleRow;
 
         /// <summary>The game's statistics icon (the start screen's leaderboard button), for the history tab.</summary>
         private Sprite? statsIcon;
@@ -90,11 +101,16 @@ internal sealed partial class MultiplayerMenu
                 ruleRows[rule] = PrepareRuleRow(CleanCopy(slider.gameObject, holder));
             }
 
+            toggleRow = Resources.FindObjectsOfTypeAll<UiToggle>()
+                .Where(t => t != null && t.gameObject.scene.IsValid() && t.name.StartsWith("UI_ButtonToggle_", StringComparison.Ordinal))
+                .Select(t => PrepareToggleRow(CleanCopy(t.gameObject, holder)))
+                .FirstOrDefault(t => t != null);
+
             var sprites = Resources.FindObjectsOfTypeAll<Sprite>();
             statsIcon = sprites.FirstOrDefault(s => s != null && s.name == "UI_ingame_stats_default_512x512");
             statsIconActive = sprites.FirstOrDefault(s => s != null && s.name == "UI_ingame_stats_active_512x512");
             titleShadow = sprites.FirstOrDefault(s => s != null && s.name == "Horizontal Shadow");
-            Plugin.Log.LogInfo($"Multiplayer menu: {modeTabs.Count} of 4 mode tabs, {ruleRows.Count} of {SettingsCatalog.Rules.Count} rule rows copied, statistics icon {(statsIcon != null ? "found" : "missing")}.");
+            Plugin.Log.LogInfo($"Multiplayer menu: {modeTabs.Count} of 4 mode tabs, {ruleRows.Count} of {SettingsCatalog.Rules.Count} rule rows copied, statistics icon {(statsIcon != null ? "found" : "missing")}, check box {(toggleRow != null ? "copied" : "missing")}.");
             GameModeInfo.LogFacts();
         }
 
@@ -136,6 +152,18 @@ internal sealed partial class MultiplayerMenu
             element.minHeight = element.preferredHeight = height;
             element.flexibleHeight = 0f;
 
+            // The game's tabs are too wide for all of them in one row: each gives up the same, so that the row fits the page.
+            var padding = parent.GetComponent<LayoutGroup>()?.padding.horizontal ?? 0;
+            var available = ((RectTransform)parent).rect.width - padding;
+            var wanted = tabs.Modes.Sum(t => modeTabs[t.Mode].Size.x) + (tabs.Pages.Length * (pageLook.Size.x - PageTabNarrowing)) + TabGroupGap;
+            var count = tabs.Modes.Length + tabs.Pages.Length;
+            var narrowing = available > 0f && count > 0 ? Mathf.Max(0f, (wanted - available) / count) : 0f;
+            void Narrow(GameObject tab)
+            {
+                var width = tab.GetComponent<LayoutElement>();
+                width.minWidth = width.preferredWidth = width.preferredWidth - narrowing;
+            }
+
             void Wire(Button? selectable, Action? click)
             {
                 if (selectable == null || click == null)
@@ -156,6 +184,7 @@ internal sealed partial class MultiplayerMenu
                 var tab = tabs.Modes[i];
                 var copy = Place(modeTabs[tab.Mode].Root, row.transform);
                 Wire(modeTabs[tab.Mode].Dress(copy, tab.Selected, tab.Click != null, alternate: i % 2 == 1, () => Play(tabHover), IdleClick(tab.Selected)), tab.Click);
+                Narrow(copy);
             }
 
             // The pages stand apart at the right edge.
@@ -169,6 +198,7 @@ internal sealed partial class MultiplayerMenu
                 var copy = Place(pageLook.Root, row.transform);
                 var button = pageLook.Dress(copy, page.Selected, page.Click != null, alternate: i % 2 == 1, () => Play(tabHover), IdleClick(page.Selected));
                 DressPage(copy, page, pageLook.Size);
+                Narrow(copy);
                 Wire(button, page.Click);
             }
 
@@ -190,8 +220,14 @@ internal sealed partial class MultiplayerMenu
 
             // The mod's own icons in the game's style: outline at rest, filled under the pointer; the icon box stays
             // as on the mode tabs, so the chosen tab's underline sits where theirs does.
-            var normal = ModSprites.Get(page.Page == MenuPage.History ? ModSprites.HistoryNormal : ModSprites.PlayersNormal);
-            var pointed = ModSprites.Get(page.Page == MenuPage.History ? ModSprites.HistoryHover : ModSprites.PlayersHover);
+            var (atRest, underPointer) = page.Page switch
+            {
+                MenuPage.History => (ModSprites.HistoryNormal, ModSprites.HistoryHover),
+                MenuPage.Settings => (ModSprites.SettingsNormal, ModSprites.SettingsHover),
+                _ => (ModSprites.PlayersNormal, ModSprites.PlayersHover),
+            };
+            var normal = ModSprites.Get(atRest);
+            var pointed = ModSprites.Get(underPointer);
             if (normal != null && pointed != null)
             {
                 SetSprite(enabled, normal);
@@ -362,6 +398,93 @@ internal sealed partial class MultiplayerMenu
             });
             row.AddComponent<RowLook>().Initialize(entry.biomeAffectedUi, entry.defaultColorModifier, entry.currentUserColorModifier, () => Play(tabHover));
             return button;
+        }
+
+        /// <summary>
+        /// A setting to switch on or off, as the game's own settings show theirs: a hexagon that is filled when on, the
+        /// text beside it. A plain button (or line) where the game's row is missing.
+        /// </summary>
+        public Button? Toggle(Transform parent, MenuToggle definition)
+        {
+            var change = definition.Change;
+            var next = !definition.On;
+            if (toggleRow == null)
+            {
+                var text = (definition.On ? "[x] " : "[  ] ") + definition.Text;
+                if (change == null)
+                {
+                    Text(parent, text, MenuTextKind.Body);
+                    return null;
+                }
+
+                return ButtonRow(parent, new[] { new PanelButton(text, () => change(next)) }).FirstOrDefault();
+            }
+
+            var row = Place(toggleRow, parent);
+            FixHeight(row, ToggleRowHeight);
+            foreach (var label in row.GetComponentsInChildren<TextMeshProUGUI>(true))
+            {
+                label.text = definition.Text;
+            }
+
+            row.transform.Find("Toggle/Background/Checkmark").GetComponent<Image>().enabled = definition.On;
+            (row.GetComponent<CanvasGroup>() ?? row.AddComponent<CanvasGroup>()).alpha = change != null ? 1f : 0.7f;
+            row.AddComponent<ModeTabLook>().Initialize(
+                null,
+                row.transform.Find("Normal").GetComponent<CanvasGroup>(),
+                row.transform.Find("Highlighted").GetComponent<CanvasGroup>(),
+                isSelected: false,
+                canChoose: change != null,
+                () => Play(tabHover),
+                IdleClick(selected: false));
+            if (change == null)
+            {
+                return null;
+            }
+
+            var button = row.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.onClick.AddListener(() =>
+            {
+                Play(tabClick);
+                change(next);
+            });
+            return button;
+        }
+
+        /// <summary>The game's check box row without its own workings; null if its parts are not as expected.</summary>
+        private static GameObject? PrepareToggleRow(GameObject row)
+        {
+            var root = row.transform;
+            if (root.Find("Toggle/Background/Checkmark")?.GetComponent<Image>() == null
+                || root.Find("Normal")?.GetComponent<CanvasGroup>() == null || root.Find("Highlighted")?.GetComponent<CanvasGroup>() == null)
+            {
+                DestroyImmediate(row);
+                return null;
+            }
+
+            // The switch would set the game's own setting, its animation follows that switch; both are the mod's here.
+            foreach (var behaviour in row.GetComponents<UiToggle>().Cast<Component>()
+                .Concat(row.GetComponents<UiRippleCreator>())
+                .Concat(row.GetComponents<UiAudioPlayer>())
+                .Concat(row.GetComponents<UiTweenAnimator>())
+                .Concat(row.GetComponents<Animator>())
+                .ToList())
+            {
+                DestroyImmediate(behaviour);
+            }
+
+            foreach (var label in row.GetComponentsInChildren<TextMeshProUGUI>(true))
+            {
+                label.enableAutoSizing = false;
+                label.fontSize = ToggleTextSize;
+                label.enableWordWrapping = false;
+                label.overflowMode = TextOverflowModes.Ellipsis;
+            }
+
+            // Set by hand per row: the switch no longer fades it.
+            root.Find("Toggle/Background/Checkmark").GetComponent<CanvasRenderer>().SetAlpha(1f);
+            return row;
         }
 
         private static GameObject PrepareRuleRow(GameObject row)

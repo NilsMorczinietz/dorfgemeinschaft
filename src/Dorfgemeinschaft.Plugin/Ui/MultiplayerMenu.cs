@@ -663,6 +663,10 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
                 case MenuRow row when templates!.Row(parent, row) is { } clickable:
                     selectables.Add(clickable);
                     break;
+                case MenuToggle toggle when templates!.Toggle(parent, toggle) is { } switchable:
+                    selectables.Add(switchable);
+                    first ??= switchable;
+                    break;
                 case PanelButton[] buttons:
                     var buttonRow = templates!.ButtonRow(parent, buttons);
                     selectables.AddRange(buttonRow);
@@ -688,6 +692,14 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
         {
             target.Select();
         }
+    }
+
+    /// <summary>For the self-test: clicks the first switch on the screen; false if there is none to click.</summary>
+    public bool PressFirstSwitch()
+    {
+        var button = drawn.OfType<Button>().FirstOrDefault(b => b != null && b.interactable && b.transform.Find("Toggle") != null);
+        button?.onClick.Invoke();
+        return button != null;
     }
 
     /// <summary>

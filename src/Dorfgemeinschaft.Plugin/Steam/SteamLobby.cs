@@ -194,17 +194,37 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, ".png"), 1);
                 NextSelfTestStep();
                 break;
-            case 5 when waited > 1f:
+            case 5 when net != null && waited > 1f:
+                lobbyPage = LobbyPage.Settings;
+                failure = net.LobbySettings.HidesStack ? null : "a new table does not hide the stack";
+                NextSelfTestStep();
+                break;
+            case 6 when net != null && waited > 1.5f:
+                // The settings tab, then its switch turned off with a click.
+                ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-settings.png", 1);
+                NextSelfTestStep();
+                break;
+            case 7 when net != null && waited > 0.5f:
+                failure = menu.PressFirstSwitch() ? null : "the settings page has no switch to press";
+                NextSelfTestStep();
+                break;
+            case 8 when net != null && waited > 1f:
+                failure = net.LobbySettings.HidesStack ? "the switch did not show the stack" : null;
+                ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-settings-off.png", 1);
+                NextSelfTestStep();
+                break;
+            case 9 when waited > 1f:
+                ResetLobbyPages();
                 MainMenuUi.Instance.SwitchToScreen(MainMenuScreenType.NavigationBar);
                 NextSelfTestStep();
                 break;
-            case 6 when waited > 1.5f:
+            case 10 when waited > 1.5f:
                 // The start screen again, now with a table: its corner says Multiplayer instead of the mode.
                 failure = LabelledMultiplayer() ? null : $"with a table the start screen says '{MultiplayerMenuPatches.ModeLabelText}'";
                 ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-home-table.png", 1);
                 NextSelfTestStep();
                 break;
-            case 7 when net != null && waited > 1f:
+            case 11 when net != null && waited > 1f:
                 // Alone at the table and already able to begin: a game can start with the host alone.
                 failure = !net.IsHost || !net.InLobby || !net.CanStartGame || net.PlayerCount != 1
                     ? $"unexpected lobby state: {net.Status}"
@@ -212,14 +232,14 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 net.Leave();
                 NextSelfTestStep();
                 break;
-            case 8 when stage == Stage.Idle && NetGame.Active == null && waited > 1f:
+            case 12 when stage == Stage.Idle && NetGame.Active == null && waited > 1f:
                 failure = LabelledMultiplayer() ? "the start screen still says Multiplayer after leaving" : null;
 
                 // Hosted again: the game window is then closed with the lobby open, as a player may do.
                 Host();
                 NextSelfTestStep();
                 break;
-            case 9 when stage == Stage.InGame && net != null && memberCount == 1 && waited > 2f:
+            case 13 when stage == Stage.InGame && net != null && memberCount == 1 && waited > 2f:
                 FinishSelfTest(true, "menu entry and screen built, lobby hosted from it, shown with one member and left; hosted again and the game closed");
                 return;
         }
@@ -653,6 +673,12 @@ internal sealed partial class SteamLobby : MonoBehaviour
             return;
         }
 
+        if (lobbyPage == LobbyPage.Settings)
+        {
+            AddSettingsPage(content, net);
+            return;
+        }
+
         if (lobbyPage == LobbyPage.History && net.LobbyGroup is { } group)
         {
             AddHistoryPage(content, net, group);
@@ -791,6 +817,12 @@ internal sealed partial class SteamLobby : MonoBehaviour
                         AddFallbackRules(rows, column.Rules, text);
                     }
 
+                    break;
+                case MenuToggle toggle when toggle.Change is { } change:
+                    rows.Buttons(new PanelButton((toggle.On ? "[x] " : "[  ] ") + toggle.Text, () => change(!toggle.On)));
+                    break;
+                case MenuToggle toggle:
+                    rows.Text((toggle.On ? "[x] " : "[  ] ") + toggle.Text, text, Hint);
                     break;
                 case MenuRow row when row.Click != null:
                     rows.Buttons(new PanelButton(row.Text + " – " + row.Details, row.Click));

@@ -73,7 +73,7 @@ internal sealed partial class NetGame
 
     /// <summary>
     /// How the next game is played, as everyone sees it in the lobby: the open game's settings when
-    /// it is continued, else the host's choice (by default how the group played last). A guest
+    /// it is continued (shown as the host chose meanwhile), else the host's choice (by default how the group played last). A guest
     /// shows what the host sent; Classic until then.
     /// </summary>
     public GameSettings LobbySettings
@@ -88,7 +88,7 @@ internal sealed partial class NetGame
 
             if (desk.Plan == GroupPlan.Continue && desk.Selected?.Open is { } open)
             {
-                return open.Settings;
+                return chosenSettings != null ? open.Settings.WithDisplayOf(chosenSettings) : open.Settings;
             }
 
             return chosenSettings ?? UsualSettings(desk.Selected);
@@ -97,6 +97,21 @@ internal sealed partial class NetGame
 
     /// <summary>Host in the lobby before the start: the settings may be changed (not for a game that is continued).</summary>
     public bool CanChooseSettings => host != null && host.State == HostState.Lobby && !startRequested && desk.Plan != GroupPlan.Continue;
+
+    /// <summary>
+    /// Host in the lobby before the start: what only changes how the game is shown may be chosen, for a game that is
+    /// continued too (<see cref="GameSettings.WithDisplayOf"/>).
+    /// </summary>
+    public bool CanChooseDisplay => host != null && host.State == HostState.Lobby && !startRequested;
+
+    /// <summary>How this table plays: in the lobby the next game, then the running one.</summary>
+    public GameSettings TableSettings => InLobby ? LobbySettings : host?.Settings ?? client?.Settings ?? GameSettings.Classic;
+
+    /// <summary>
+    /// The next tiles of the stack lie face down: in every shared game unless the host chose otherwise. Until a game
+    /// has begun they stay hidden too. False outside shared games.
+    /// </summary>
+    public static bool HidesStack => Active is { } game && (game.host?.Settings ?? game.client?.Settings ?? GameSettings.Classic).HidesStack;
 
     /// <summary>The Custom rules the host would get back when switching to Custom again.</summary>
     public GameSettings? RememberedRules => rememberedRules;
@@ -113,6 +128,15 @@ internal sealed partial class NetGame
         if (settings.Mode == SharedMode.Custom)
         {
             rememberedRules = settings;
+        }
+    }
+
+    /// <summary>Host in the lobby: the stack is hidden or shown in the next game, or from now on in the continued one.</summary>
+    public void ChooseHiddenStack(bool hidden)
+    {
+        if (CanChooseDisplay)
+        {
+            chosenSettings = LobbySettings.WithHiddenStack(hidden);
         }
     }
 

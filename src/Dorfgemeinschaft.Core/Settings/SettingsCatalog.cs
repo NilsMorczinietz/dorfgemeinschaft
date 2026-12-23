@@ -43,13 +43,14 @@ public enum CustomRule
 /// <summary>One setting: its number, the values it may take, its default and the modes it applies to.</summary>
 public sealed class SettingDefinition
 {
-    internal SettingDefinition(int id, int min, int max, int defaultValue, Func<SharedMode, bool> appliesTo)
+    internal SettingDefinition(int id, int min, int max, int defaultValue, Func<SharedMode, bool> appliesTo, bool isDisplayOnly = false)
     {
         Id = id;
         Min = min;
         Max = max;
         Default = defaultValue;
         AppliesTo = appliesTo;
+        IsDisplayOnly = isDisplayOnly;
     }
 
     /// <summary>The setting's number on the wire and in files; never reused for something else.</summary>
@@ -64,13 +65,21 @@ public sealed class SettingDefinition
     /// <summary>Whether the setting exists in a game of this mode (a Classic game has no rule levels).</summary>
     public Func<SharedMode, bool> AppliesTo { get; }
 
+    /// <summary>
+    /// Only what the players see, never what happens in the game: the host may still change it when an open game
+    /// is continued (every other setting stays as the game was begun).
+    /// </summary>
+    public bool IsDisplayOnly { get; }
+
     public bool Allows(int value) => value >= Min && value <= Max;
 }
 
 /// <summary>
 /// Every setting a game can have. A new setting (a feature of the mod that can be switched on, a
-/// rule of the game) is one entry here, the code that applies it in the game and its texts; the
-/// formats of messages and group files carry it without change. Ids are permanent.
+/// rule of the game) is one entry here, the code that applies it in the game and its texts. The
+/// layout of messages and group files stays the same, but both hold exactly the settings of this
+/// catalog: raise <see cref="Protocol.ProtocolVersion.Current"/> and <see cref="Groups.GroupCodec.FileVersion"/>
+/// with every new entry (features missing in older files are read as their default). Ids are permanent.
 /// </summary>
 public static class SettingsCatalog
 {
@@ -80,8 +89,13 @@ public static class SettingsCatalog
     /// <summary>Ids of the Custom mode's rule levels: this plus the rule's number (101–116).</summary>
     public const int RuleIdBase = 100;
 
-    /// <summary>Ids from here on belong to features of the mod (none yet; the playing pieces of M14 will be 201).</summary>
+    /// <summary>Ids from here on belong to features of the mod (201 is kept for the playing pieces of M14).</summary>
     public const int FeatureIdBase = 200;
+
+    /// <summary>
+    /// Whether the next tiles lie face down on the stack (1, the default) or are shown as in a game of one's own (0).
+    /// </summary>
+    public const int HiddenStackId = FeatureIdBase + 2;
 
     public const int MinRuleLevel = 1;
     public const int MaxRuleLevel = 9;
@@ -156,6 +170,8 @@ public static class SettingsCatalog
         {
             list.Add(new SettingDefinition(RuleId(rule), MinRuleLevel, MaxRuleLevel, DefaultLevel(rule), mode => mode == SharedMode.Custom));
         }
+
+        list.Add(new SettingDefinition(HiddenStackId, 0, 1, 1, _ => true, isDisplayOnly: true));
 
         return list.OrderBy(d => d.Id).ToArray();
     }

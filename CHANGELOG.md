@@ -5,6 +5,11 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Added
+- A settings tab (the gear) at the table, beside the players and the history. Its first switch is **Hide the stack**:
+  on, as before, the next tiles lie face down; off, everyone sees them as in single player. The host chooses, for a new
+  game or before an open one is continued; the guests see the choice.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added

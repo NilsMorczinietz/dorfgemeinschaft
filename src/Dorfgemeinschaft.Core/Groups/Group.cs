@@ -210,6 +210,13 @@ public sealed class OpenGame
     public OpenGame WithStart(UnlockTiming unlocks, long started) =>
         unlocks == Unlocks && started == Started ? this : new OpenGame(Id, Seed, StartProgress, started, Math.Max(Updated, started), Length, Score, Moves, Placers, unlocks, Settings);
 
+    /// <summary>This copy, shown as these settings say; how the game itself is played stays (<see cref="GameSettings.WithDisplayOf"/>).</summary>
+    public OpenGame WithDisplayOf(GameSettings settings)
+    {
+        var shown = Settings.WithDisplayOf(settings);
+        return shown.Equals(Settings) ? this : new OpenGame(Id, Seed, StartProgress, Started, Updated, Length, Score, Moves, Placers, Unlocks, shown);
+    }
+
     public OpenGame Summary() => new OpenGame(Id, Seed, StartProgress, Started, Updated, Length, Score, Unlocks, Settings);
 
     /// <summary>
@@ -446,7 +453,7 @@ public sealed class Group
 
     /// <summary>A game begins: it becomes the open game (an open game with another id is dropped).</summary>
     /// <param name="unlocks">The rule the game is played with; a continued game keeps its placements under it.</param>
-    /// <param name="settings">How a new game is played (null: Classic); a continued game keeps its own.</param>
+    /// <param name="settings">How a new game is played (null: Classic); a continued game keeps its own and only takes over how it is shown.</param>
     /// <param name="started">
     /// When the game began, as the host recorded it (null: <paramref name="now"/>, or for a continued game its own): every
     /// copy of the group, and so every copy of its history, keeps the host's moment.
@@ -461,7 +468,9 @@ public sealed class Group
         if (Open != null && Open.Id == gameId)
         {
             // Continued: the saved placements stay until the game has gone past them (RecordMoves).
-            return new Group(Id, Created, Math.Max(LastPlayed, now), Members, Progress, Open.WithStart(unlocks, started ?? Open.Started), Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
+            var continued = Open.WithStart(unlocks, started ?? Open.Started);
+            continued = settings != null ? continued.WithDisplayOf(settings) : continued;
+            return new Group(Id, Created, Math.Max(LastPlayed, now), Members, Progress, continued, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
         }
 
         // An open game with another id is abandoned: it goes into the history as far as it got.

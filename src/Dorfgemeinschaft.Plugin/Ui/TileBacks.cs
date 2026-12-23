@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 namespace Dorfgemeinschaft.Plugin.Ui;
 
 /// <summary>
-/// In a shared game the tiles on the stack lie face down (<see cref="Patches.SharedGamePatches"/>);
+/// In a shared game with a hidden stack its tiles lie face down (<see cref="Patches.SharedGamePatches"/>);
 /// the game then still shows their meadow. Each face-down tile gets a back on top instead: a flat
 /// hexagon with the mod's own pattern (<see cref="ModSprites.TileBack"/>), laid exactly onto the
 /// tile's ground, so the stack looks like a pile of turned-over tiles. Display only. Without a usable
@@ -42,7 +42,7 @@ internal static class TileBacks
     public static void Follow(Tile tile)
     {
         var existing = tile.transform.Find(BackName);
-        var wanted = NetGame.Active != null && tile.State == TileState.stacked && tile.GetComponentInParent<TileStack>() != null;
+        var wanted = NetGame.HidesStack && tile.State == TileState.stacked && tile.GetComponentInParent<TileStack>() != null;
         if (!wanted)
         {
             if (existing != null)

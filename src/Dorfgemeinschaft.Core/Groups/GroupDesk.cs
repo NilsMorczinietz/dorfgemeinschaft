@@ -146,7 +146,7 @@ public sealed class GroupDesk
     /// The rule for unlocks of a new game (test runs only ask for the old one); a continued game
     /// keeps the rule it was begun with.
     /// </param>
-    /// <param name="newSettings">How a new game is played (null: Classic); a continued game keeps its own.</param>
+    /// <param name="newSettings">How a new game is played (null: Classic); a continued game keeps its own and only takes over how it is shown.</param>
     public GroupGameStart BeginAsHost(int newSeed, IReadOnlyList<GroupMember> players, long now, UnlockTiming newGames = UnlockTiming.AtOnce, GameSettings? newSettings = null)
     {
         if (!UnlockTimings.IsDefined(newGames))
@@ -166,7 +166,8 @@ public sealed class GroupDesk
         if (Plan == GroupPlan.Continue)
         {
             var open = group.Open!;
-            group = group.StartGame(open.Id, open.Seed, open.StartProgress, now, open.Unlocks);
+            group = group.StartGame(open.Id, open.Seed, open.StartProgress, now, open.Unlocks, newSettings);
+            open = group.Open!;
             begun = new GroupGameStart(new GroupStart(group.Summary(), open.Id, open.StartProgress, open.Moves.Count, open.Unlocks), open.Seed, open.Moves, open.Placers, open.Settings);
         }
         else

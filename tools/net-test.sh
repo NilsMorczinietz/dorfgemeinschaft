@@ -26,7 +26,8 @@
 # its open game). UNLOCKS=next-game begins a new group game under the rule of games begun before
 # 0.3.0 (unlocks count from the group's next game on; default at-once); a continued game keeps the
 # rule it was begun with. MODE=classic|quick|hard|custom|custom:<12 levels 1-9> is how the host's new
-# game is played (default: as the group played last); a continued game keeps its own.
+# game is played (default: as the group played last), with :202=0 behind it the stack is shown instead of
+# hidden; a continued game keeps its own.
 #
 # The instances are started directly (not through Steam), so they run without Steam, in the
 # sandbox, each on its own empty profile. They talk over TCP on 127.0.0.1 only. Each instance
@@ -48,7 +49,8 @@ group="${GROUP:-auto}"
 unlocks="${UNLOCKS:-at-once}"
 [[ "$unlocks" =~ ^(at-once|next-game)$ ]] || die "UNLOCKS must be at-once or next-game"
 mode="${MODE:-}"
-[[ -z "$mode" || "$mode" =~ ^(classic|quick|hard|custom|custom:[1-9]{12})$ ]] || die "MODE must be classic, quick, hard, custom or custom:<12 levels 1-9>"
+[[ -z "$mode" || "$mode" =~ ^(classic|quick|hard|custom|custom:[1-9]{12})(:202=0)?$ ]] \
+  || die "MODE must be classic, quick, hard, custom or custom:<12 levels 1-9>, with :202=0 for an open stack"
 if [ "$moves" -gt 0 ] && [ "$moves" -le "$fault_at" ] && [ "$scenario" != normal ]; then
   die "moves ($moves) must be larger than FAULT_AT ($fault_at)"
 fi
@@ -234,13 +236,13 @@ same_group_as_host() {
 
 # Every player played the game in the host's mode with the host's rules.
 same_settings_as_host() { [ "$(field "$1" game-settings)" = "$(field "$host_name" game-settings)" ] && [ "$(field "$1" game-settings)" != - ]; }
-# The mode asked for, as the result file writes it ("quick", "custom 955413155446"; plain "custom": any levels).
+# The mode asked for, as the result file writes it ("quick", "custom 955413155446", "classic 202=0"; plain "custom": any levels).
 settings_as_asked() {
   local shown; shown="$(field "$host_name" game-settings)"
   case "$mode" in
     custom) [[ "$shown" =~ ^custom\ [1-9]{12}$ ]] ;;
-    custom:*) [ "$shown" = "custom ${mode#custom:}" ] ;;
-    *) [ "$shown" = "$mode" ] ;;
+    custom:202=0) [[ "$shown" =~ ^custom\ [1-9]{12}\ 202=0$ ]] ;;
+    *) [ "$shown" = "${mode//:/ }" ] ;;
   esac
 }
 

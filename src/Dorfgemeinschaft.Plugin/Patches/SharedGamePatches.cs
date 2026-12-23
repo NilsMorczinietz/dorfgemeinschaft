@@ -31,13 +31,14 @@ internal static class SharedGamePatches
 
     /// <summary>
     /// The face-down tiles go onto the stack: the gaps above the stack are set to one tile's height
-    /// (as when the game collapses the stack), and back to the game's values outside shared games.
+    /// (as when the game collapses the stack), and back to the game's values outside shared games
+    /// and where the host leaves the stack open.
     /// </summary>
     [HarmonyPrefix]
     [HarmonyPatch(typeof(TileStack), nameof(TileStack.DisplayStack))]
     private static void BeforeDisplayStack(TileStack __instance)
     {
-        if (NetGame.Active != null)
+        if (NetGame.HidesStack)
         {
             if (adjusted != __instance)
             {
@@ -57,13 +58,13 @@ internal static class SharedGamePatches
         }
     }
 
-    /// <summary>The next tiles of the stack are shown face down.</summary>
+    /// <summary>The next tiles of the stack are shown face down (unless the host leaves the stack open).</summary>
     [HarmonyPrefix]
     [HarmonyPatch(typeof(Tile), nameof(Tile.ChangeTileState))]
     private static void BeforeChangeTileState(Tile __instance, ref TileState targetState)
     {
         // Only tiles of the stack: the game also shows reward tiles in this state (challenge effects).
-        if (targetState == TileState.stackPreview && NetGame.Active != null
+        if (targetState == TileState.stackPreview && NetGame.HidesStack
             && __instance.transform.parent is { } parent && parent.GetComponent<TileStack>() != null)
         {
             targetState = TileState.stacked;

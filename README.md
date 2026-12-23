@@ -133,7 +133,8 @@ challenge are not supported.
 <details>
 <summary><b>Can I undo a move?</b></summary>
 
-Not in a shared game: a placed tile stays placed, and the next tiles of the stack lie face down for everyone.
+Not in a shared game: a placed tile stays placed. The next tiles of the stack lie face down for everyone, unless the host
+shows them (the gear at the table).
 </details>
 
 <details>

@@ -65,8 +65,8 @@ save game by clicking its name; everyone's copy takes the new name.
   <img src="images/rules.webp" alt="The custom mode's rules with the game's sliders in two columns" width="85%">
 </p>
 
-The two tabs at the right of the tab row open the save game's other pages: **players** (two figures) and **history**
-(the game's statistics icon). The open page's tab is outlined; a click on it, or on the chosen mode's tab, leads back
+The three tabs at the right of the tab row open the table's other pages: **players** (two figures), **history** (a
+clock) and **settings** (a gear). The open page's tab is outlined; a click on it, or on the chosen mode's tab, leads back
 to the table. **Rewards** on the history page opens the game's rewards screen; closing it leads back here.
 
 **Players** lists everyone of the save game: at the table, then away. The host clicks a name to **remove** that player
@@ -82,6 +82,10 @@ finished games, the best and the average score. Click a game for its details: wh
 with, what it unlocked and each player's tiles and points. **Rewards** there (or the game's own **Rewards** screen while
 at a table) shows the save game's challenges and unlocks. Latecomers can be invited during the game: they get a seat
 of their own while the table has room (or the seat of someone who left) and catch up.
+
+**Settings** holds what the host switches on or off for everyone at the table. **Hide the stack** (on at first): the
+next tiles lie face down; switched off, everyone sees them as in single player. It can be changed for a new game and
+before an open one is continued, not while a game runs. The save game remembers it.
 
 <p align="center">
   <img src="images/history.webp" alt="The save game's history: games with mode, date, points and tiles" width="85%">
@@ -104,7 +108,7 @@ Everyone needs the same version of Dorfromantik and of the mod; if something dif
 ## A shared game
 
 - Players take turns; the shared stack, score and quests belong to everyone. The next tiles of the stack lie face down,
-  only the tile in hand is shown.
+  only the tile in hand is shown, unless the host switched that off in the table's settings.
 - A quiet row at the top lists the players (a house for the host, a figure for everyone else). The player on turn is
   white, the others pale; clicking a name moves the view to where that player was last seen.
 - The tile in hand moves across everyone's board, with the player's name above it. While waiting, the others can point

@@ -231,7 +231,7 @@ public sealed class LaunchOptions
                 var settings = GameSettings.Parse(value);
                 if (settings == null)
                 {
-                    return "-dorf-mode must be classic, quick, hard, custom or custom: and 12 levels 1-9";
+                    return "-dorf-mode must be classic, quick, hard, custom or custom: and 12 levels 1-9; :id=value sets a feature";
                 }
 
                 Settings = settings;

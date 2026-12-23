@@ -87,6 +87,9 @@ internal enum MenuPage
 
     /// <summary>The save game's history (the game's statistics icon).</summary>
     History,
+
+    /// <summary>What the host switches on or off for the table (a gear).</summary>
+    Settings,
 }
 
 /// <summary>A tab at the right of the tab row: the page's icon; outlined while its page is open.</summary>
@@ -186,6 +189,24 @@ internal sealed class MenuRuleColumn
     public MenuRule[] Rules { get; }
 }
 
+/// <summary>One thing to switch on or off, like the check boxes of the game's own settings.</summary>
+internal sealed class MenuToggle
+{
+    public MenuToggle(string text, bool on, Action<bool>? change)
+    {
+        Text = text;
+        On = on;
+        Change = change;
+    }
+
+    public string Text { get; }
+
+    public bool On { get; }
+
+    /// <summary>Called with the new state; null: only shown (a guest, or a running game).</summary>
+    public Action<bool>? Change { get; }
+}
+
 /// <summary>A row like a player's seat, for a game in the group's history: icon, a line on each side, a click for its details.</summary>
 internal sealed class MenuRow
 {
@@ -251,6 +272,9 @@ internal sealed class MenuContent
 
     public void Row(MenuRow row) => items.Add(row);
 
+    /// <summary>A setting to switch on or off.</summary>
+    public void Toggle(MenuToggle toggle) => items.Add(toggle);
+
     /// <summary>Everything visible, as text: equal signatures need no redraw.</summary>
     public string Signature()
     {
@@ -308,6 +332,9 @@ internal sealed class MenuContent
                 case MenuRow row:
                     text.Append("W|").Append((int)row.Mode).Append('|').Append(row.Text).Append('|').Append(row.Details).Append('|')
                         .Append(row.Faded).Append('|').Append(row.Click != null);
+                    break;
+                case MenuToggle toggle:
+                    text.Append("O|").Append(toggle.Text).Append(toggle.On ? "*" : ".").Append(toggle.Change != null ? "+" : "-");
                     break;
                 case PanelButton[] buttons:
                     text.Append('B');

@@ -142,6 +142,12 @@ public class GroupTitleTests
             body = WithoutMemberStates(body);
         }
 
+        return RawFile(version, body);
+    }
+
+    /// <summary>A group file that claims this version around exactly this body, with its checksum.</summary>
+    internal static byte[] RawFile(int version, byte[] body)
+    {
         var old = new PacketWriter();
         foreach (var b in "DGRP")
         {

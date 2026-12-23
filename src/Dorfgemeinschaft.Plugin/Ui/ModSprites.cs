@@ -29,6 +29,12 @@ internal static class ModSprites
     /// <summary>Page tab "History" under the pointer: the clock filled, its hands cut out.</summary>
     public const string HistoryHover = "tab-history-hover";
 
+    /// <summary>Page tab "Settings" at rest: a gear in outline.</summary>
+    public const string SettingsNormal = "tab-settings-normal";
+
+    /// <summary>Page tab "Settings" under the pointer: the gear filled, its hole left open.</summary>
+    public const string SettingsHover = "tab-settings-hover";
+
     /// <summary>Rules icon of a shared game: hexagon outline with a question mark (tools/make-rules-icon.py).</summary>
     public const string RulesNormal = "rules-normal";
 

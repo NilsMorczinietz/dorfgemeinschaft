@@ -4,6 +4,7 @@
 # under the pointer, like UI_icon_*Mode_default/highlight. The tab adds the underline when it is chosen.
 #   players: two figures, the front one before the other
 #   history: a clock whose ring runs back (an arrowhead at its open end)
+#   settings: a gear with eight teeth, open in the middle
 # Needs Pillow. Usage:
 #   python3 -I tools/make-tab-icons.py src/Dorfgemeinschaft.Plugin/Resources
 import math
@@ -127,6 +128,28 @@ def history():
     return lines, filled
 
 
+def settings():
+    cx, cy = 128, 128
+    teeth = 8
+    wobble = [0.02, -0.02, 0.01, -0.03, 0.03, 0.0, -0.01, 0.02]
+    points = []
+    for i in range(teeth):
+        middle = 360 * i / teeth
+        out = 118 * (1 + wobble[i])
+        # Up the tooth's side, across its top, down again; the gap to the next tooth is straight.
+        for degrees, r in ((-13.5, 86), (-9.5, out), (9.5, out), (13.5, 86)):
+            a = math.radians(middle + degrees)
+            points.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+
+    # At rest a ring with teeth (as wide as the strokes beside it), under the pointer a full wheel with a small hole.
+    def hole(radius):
+        return fill(polygon(cx, cy, radius, 8, 22.5, [0.02, -0.02, 0.03, -0.03, 0.01, 0.02, -0.02, 0.0]))
+
+    lines = ImageChops.subtract(fill(points), hole(62))
+    filled = ImageChops.subtract(fill(points), hole(32))
+    return lines, filled
+
+
 # Where the game's mode icons stand in their 256 px: at most about 240 wide and 200 high, ending about 46 px above
 # the bottom (measured: 205 to 217) and centred across. The tab's underline for the chosen mode goes below.
 BOX_WIDTH, BOX_HEIGHT, BOX_BOTTOM = 240, 200, 210
@@ -160,7 +183,7 @@ def save(image, path):
 
 def main():
     out_dir = sys.argv[1]
-    for name, draw in (('players', players), ('history', history)):
+    for name, draw in (('players', players), ('history', history), ('settings', settings)):
         lines, filled = placed(draw())
         save(lines, os.path.join(out_dir, f'tab-{name}-normal.png'))
         save(filled, os.path.join(out_dir, f'tab-{name}-hover.png'))

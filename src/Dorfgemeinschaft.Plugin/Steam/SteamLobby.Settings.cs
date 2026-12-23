@@ -12,10 +12,10 @@ using Dorfgemeinschaft.Settings;
 namespace Dorfgemeinschaft.Plugin.Steam;
 
 /// <summary>
-/// The table of a save game, in four pages: the table itself (mode tabs like over the game's own
+/// The table of a save game, in five pages: the table itself (mode tabs like over the game's own
 /// mode pages, who sits at it, what the next game will be, the buttons), the custom rules with the
-/// game's sliders, the save game's players (the host removes them) and its
-/// history. The host chooses, everyone sees the same. Every page leads back with its last button.
+/// game's sliders, the save game's players (the host removes them), its
+/// history and the table's settings. The host chooses, everyone sees the same. Every page leads back with its last button.
 /// </summary>
 internal sealed partial class SteamLobby
 {
@@ -60,6 +60,7 @@ internal sealed partial class SteamLobby
         Rules,
         History,
         Members,
+        Settings,
     }
 
     /// <summary>The lobby: one of its pages.</summary>
@@ -81,6 +82,12 @@ internal sealed partial class SteamLobby
         if (lobbyPage == LobbyPage.Members)
         {
             AddMembersPage(content, net);
+            return;
+        }
+
+        if (lobbyPage == LobbyPage.Settings && net.LobbyPlan != null)
+        {
+            AddSettingsPage(content, net);
             return;
         }
 
@@ -189,13 +196,13 @@ internal sealed partial class SteamLobby
         new(net.InLobby && net.LobbyPlan != null ? ModeTabs(net, net.LobbySettings) : Array.Empty<MenuModeTab>(), PageTabs(net));
 
     /// <summary>
-    /// The tabs: the host picks a mode with them; a chosen custom mode opens its rules again (for everyone). On the
-    /// players' or history page the chosen mode's tab leads back to the table; the others work as at the table.
+    /// The tabs: the host picks a mode with them; a chosen custom mode opens its rules again (for everyone). On one of
+    /// the table's pages the chosen mode's tab leads back to the table; the others work as at the table.
     /// </summary>
     private MenuModeTab[] ModeTabs(NetGame net, GameSettings settings)
     {
         var choose = net.IsHost && net.CanChooseSettings;
-        var onPage = lobbyPage is LobbyPage.Members or LobbyPage.History;
+        var onPage = lobbyPage is LobbyPage.Members or LobbyPage.History or LobbyPage.Settings;
         return TableModes.Select(mode =>
         {
             var selected = mode == settings.Mode;
@@ -314,8 +321,8 @@ internal sealed partial class SteamLobby
     }
 
     /// <summary>
-    /// The table's pages as tabs at the right of the tab row: the save game's players and its history; the open page's
-    /// tab is outlined and leads back to the table.
+    /// The table's pages as tabs at the right of the tab row: the save game's players, its history and the settings; the
+    /// open page's tab is outlined and leads back to the table.
     /// </summary>
     private MenuPageTab[] PageTabs(NetGame net)
     {
@@ -342,6 +349,11 @@ internal sealed partial class SteamLobby
                 Localizer.T(UiText.History),
                 lobbyPage == LobbyPage.History,
                 hasHistory ? Open(LobbyPage.History) : null),
+            new MenuPageTab(
+                MenuPage.Settings,
+                Localizer.T(UiText.TableSettings),
+                lobbyPage == LobbyPage.Settings,
+                !net.InLobby || net.LobbyPlan != null ? Open(LobbyPage.Settings) : null),
         };
     }
 
@@ -414,6 +426,21 @@ internal sealed partial class SteamLobby
         }
     }
 
+    /// <summary>
+    /// What the host switches on or off for everyone at the table, each with a line on what it means now. Guests see
+    /// the host's choice; during a game it stays as it began. A further setting is one more switch here.
+    /// </summary>
+    private void AddSettingsPage(MenuContent content, NetGame net)
+    {
+        var settings = net.TableSettings;
+        content.Tabs(TableTabs(net));
+        content.Title(Localizer.T(UiText.TableSettings));
+        content.Text(Localizer.T(!net.IsHost ? UiText.SettingsHintGuest : net.InLobby ? UiText.SettingsHint : UiText.SettingsHintPlaying));
+
+        content.Toggle(new MenuToggle(Localizer.T(UiText.HideStack), settings.HidesStack, net.CanChooseDisplay ? net.ChooseHiddenStack : null));
+        content.Text(Localizer.T(settings.HidesStack ? UiText.HideStackOn : UiText.HideStackOff));
+    }
+
     private void AddRulesPage(MenuContent content, NetGame net)
     {
         var settings = net.LobbySettings;
@@ -441,8 +468,8 @@ internal sealed partial class SteamLobby
         if (editable)
         {
             content.Buttons(
-                new PanelButton(Localizer.T(UiText.RulesStandard), () => net.ChooseSettings(GameSettings.ForMode(SharedMode.Custom)), !settings.HasDefaultRules),
-                new PanelButton(Localizer.T(UiText.RulesRandom), () => net.ChooseSettings(RandomRules())),
+                new PanelButton(Localizer.T(UiText.RulesStandard), () => net.ChooseSettings(net.LobbySettings.WithDefaultRules()), !settings.HasDefaultRules),
+                new PanelButton(Localizer.T(UiText.RulesRandom), () => net.ChooseSettings(RandomRules(net.LobbySettings))),
                 done);
         }
         else
@@ -462,9 +489,9 @@ internal sealed partial class SteamLobby
     }
 
     /// <summary>Every rule at a random level, like the game's "Randomize".</summary>
-    private static GameSettings RandomRules() =>
+    private static GameSettings RandomRules(GameSettings current) =>
         SettingsCatalog.Rules.Aggregate(
-            GameSettings.ForMode(SharedMode.Custom),
+            current,
             (settings, rule) => settings.WithRule(rule, RuleDice.Next(SettingsCatalog.MinRuleLevel, SettingsCatalog.MaxRuleLevel + 1)));
 
     private void AddHistoryPage(MenuContent content, NetGame net, Group group)

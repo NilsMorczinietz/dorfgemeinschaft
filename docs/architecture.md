@@ -103,10 +103,13 @@ How a game is played is a `GameSettings` value (`Core/Settings`): an ordered lis
 `SettingsCatalog` (1 = mode, 101–116 = the custom mode's rule levels, 200 and up for the mod's own features). Only the
 entries that apply to the chosen mode are allowed, each within its range; anything else is rejected when read. The host
 shows its choice in the lobby (`LobbySettingsMessage`, display only) and sends it with the start (`StartGameMessage`);
-an open game keeps the settings it was begun with. In the game, `GameModeSetup` starts the chosen mode and, while a
+an open game keeps the settings it was begun with, except those that only change what players see
+(`SettingDefinition.IsDisplayOnly`, so far 202 = hidden stack): the host may change them before it is continued. In the game, `GameModeSetup` starts the chosen mode and, while a
 network game is set up, replaces the game's random seed with the shared one and, for Custom, the rule string with the
 host's (encoded as the game's own rules screen does). The mode and rule levels the game actually set up are verified and
-part of the content fingerprint. A new setting is one catalog entry, its effect in the plugin and its text.
+part of the content fingerprint. A new setting is one catalog entry, its effect in the plugin, its text and, for
+the mod's features, a switch on the settings page (`SteamLobby.AddSettingsPage`). It also raises the protocol version and
+the group file version; a feature an older group file does not name is read as its default.
 
 ## Isolated profile
 

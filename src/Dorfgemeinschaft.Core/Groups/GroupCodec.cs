@@ -94,10 +94,11 @@ public static class GroupCodec
     /// Version 2 added the group's title, version 3 who placed each placement of the open game,
     /// version 4 when the open game's unlocks take effect, version 5 the open game's settings and
     /// the group's history, version 6 which members a host removed, version 7 when the group was last
-    /// renamed, version 8 the group's host; older files are still read (no title, nobody known, unlocks from the next
-    /// game on as they were played, Classic, no history, nobody removed, the founder's name, no host noted yet).
+    /// renamed, version 8 the group's host, version 9 the setting for the hidden stack; older files are still read (no title,
+    /// nobody known, unlocks from the next game on as they were played, Classic, no history, nobody removed, the founder's
+    /// name, no host noted yet, the stack hidden).
     /// </summary>
-    public const int FileVersion = 8;
+    public const int FileVersion = 9;
 
     /// <summary>Stands for "who placed it is not known" in the placer index of a placement.</summary>
     private const byte UnknownPlacer = byte.MaxValue;
@@ -145,7 +146,7 @@ public static class GroupCodec
         }
 
         return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2, withPlacers: version >= 3, withUnlocks: version >= 4, withHistory: version >= 5,
-            withMemberStates: version >= 6, withTitleChanged: version >= 7, withHost: version >= 8), out group);
+            withMemberStates: version >= 6, withTitleChanged: version >= 7, withHost: version >= 8, withAllSettings: version == FileVersion), out group);
     }
 
     public static byte[] EncodeOffer(GroupOffer offer) => Document(w =>
@@ -546,10 +547,10 @@ public static class GroupCodec
     }
 
     /// <summary>A history entry exactly as <see cref="WriteRecord"/> writes it; null for any value out of range.</summary>
-    private static GameRecord? ReadRecord(PacketReader r)
+    private static GameRecord? ReadRecord(PacketReader r, bool withAllSettings)
     {
         if (!TryReadGuid(r, out var id) || !r.TryReadInt64(out var started) || started < 0 || !r.TryReadInt64(out var ended) || ended < 0
-            || !GameSettings.TryRead(r, out var settings) || !r.TryReadByte(out var ending) || ending > (byte)GameEnding.Abandoned
+            || !GameSettings.TryRead(r, out var settings, fromOlderFile: !withAllSettings) || !r.TryReadByte(out var ending) || ending > (byte)GameEnding.Abandoned
             || !r.TryReadInt32(out var score) || score < 0 || !r.TryReadInt32(out var tiles) || tiles < 0 || tiles > OpenGame.MaxMoves
             || !r.TryReadInt32(out var unlocked) || unlocked < 0 || unlocked > GroupProgress.MaxRewards
             || !r.TryReadByte(out var count) || count > GameTally.MaxEntries)
@@ -583,8 +584,9 @@ public static class GroupCodec
     /// <param name="withMemberStates">False only for group files before version 6: nobody removed.</param>
     /// <param name="withTitleChanged">False only for group files before version 7: the founder's name.</param>
     /// <param name="withHost">False only for group files before version 8: no host noted yet.</param>
+    /// <param name="withAllSettings">False only for older group files: features of the mod they do not know are at their default.</param>
     private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true, bool withPlacers = true, bool withUnlocks = true, bool withHistory = true,
-        bool withMemberStates = true, bool withTitleChanged = true, bool withHost = true)
+        bool withMemberStates = true, bool withTitleChanged = true, bool withHost = true, bool withAllSettings = true)
     {
         if (!TryReadGuid(r, out var id) || !r.TryReadInt64(out var created) || !r.TryReadInt64(out var lastPlayed)
             || ReadMembers(r, withMemberStates) is not { } members || ReadProgress(r) is not { } progress || !r.TryReadBool(out var hasOpen))
@@ -605,7 +607,7 @@ public static class GroupCodec
 
             var unlocks = UnlockTiming.NextGame;
             GameSettings? settings = GameSettings.Classic;
-            if ((withUnlocks && !TryReadUnlocks(r, out unlocks)) || (withHistory && !GameSettings.TryRead(r, out settings)) || !r.TryReadBool(out var hasMoves))
+            if ((withUnlocks && !TryReadUnlocks(r, out unlocks)) || (withHistory && !GameSettings.TryRead(r, out settings, fromOlderFile: !withAllSettings)) || !r.TryReadBool(out var hasMoves))
             {
                 return null;
             }
@@ -691,7 +693,7 @@ public static class GroupCodec
 
             for (var i = 0; i < historyCount; i++)
             {
-                if (ReadRecord(r) is not { } record)
+                if (ReadRecord(r, withAllSettings) is not { } record)
                 {
                     return null;
                 }

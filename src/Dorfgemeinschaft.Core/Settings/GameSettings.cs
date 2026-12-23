@@ -132,6 +132,31 @@ public sealed class GameSettings : IEquatable<GameSettings>
 
     public GameSettings WithRule(CustomRule rule, int level) => With(SettingsCatalog.RuleId(rule), level);
 
+    /// <summary>The next tiles lie face down on the stack; else they are shown as in a game of one's own.</summary>
+    public bool HidesStack => Value(SettingsCatalog.HiddenStackId) != 0;
+
+    public GameSettings WithHiddenStack(bool hidden) => With(SettingsCatalog.HiddenStackId, hidden ? 1 : 0);
+
+    /// <summary>
+    /// The same game shown as <paramref name="other"/> says: only the settings that change nothing in the game itself
+    /// are taken over (<see cref="SettingDefinition.IsDisplayOnly"/>), so an open game can be continued with them.
+    /// </summary>
+    public GameSettings WithDisplayOf(GameSettings other)
+    {
+        if (other == null)
+        {
+            throw new ArgumentNullException(nameof(other));
+        }
+
+        return SettingsCatalog.All
+            .Where(d => d.IsDisplayOnly && d.AppliesTo(Mode) && d.AppliesTo(other.Mode))
+            .Aggregate(this, (settings, d) => settings.With(d.Id, other.Value(d.Id)));
+    }
+
+    /// <summary>A Custom game with every rule at its default; everything that is no rule stays.</summary>
+    public GameSettings WithDefaultRules() =>
+        SettingsCatalog.Rules.Aggregate(this, (settings, rule) => settings.WithRule(rule, SettingsCatalog.DefaultLevel(rule)));
+
     /// <summary>True when every rule of the Custom mode is at its default (the game's own start).</summary>
     public bool HasDefaultRules => SettingsCatalog.Rules.All(r => RuleLevel(r) == SettingsCatalog.DefaultLevel(r));
 
@@ -151,7 +176,11 @@ public sealed class GameSettings : IEquatable<GameSettings>
     }
 
     /// <summary>Reads settings written by <see cref="Write"/>; false for anything not exactly canonical.</summary>
-    public static bool TryRead(PacketReader reader, out GameSettings? settings)
+    /// <param name="fromOlderFile">
+    /// True for a group file written before the newest settings existed: features of the mod it does not name are at
+    /// their default. Everything else is checked as strictly as ever.
+    /// </param>
+    public static bool TryRead(PacketReader reader, out GameSettings? settings, bool fromOlderFile = false)
     {
         settings = null;
         if (reader == null || !reader.TryReadByte(out var count) || count == 0 || count > SettingsCatalog.MaxEntries)
@@ -170,11 +199,36 @@ public sealed class GameSettings : IEquatable<GameSettings>
             read[i] = new KeyValuePair<int, int>(id, value);
         }
 
-        settings = FromEntries(read);
+        settings = FromEntries(fromOlderFile ? WithMissingFeatures(read) : read);
         return settings != null;
     }
 
-    /// <summary>Short form for logs and result files: "classic", "quick", "hard", "custom 555433151544".</summary>
+    /// <summary>The entries with the default of every feature they do not name; still to be checked by <see cref="FromEntries"/>.</summary>
+    private static KeyValuePair<int, int>[] WithMissingFeatures(KeyValuePair<int, int>[] read)
+    {
+        if (read[0].Key != SettingsCatalog.ModeId || !SettingsCatalog.IsMode(read[0].Value))
+        {
+            return read;
+        }
+
+        var completed = read.ToList();
+        foreach (var feature in SettingsCatalog.All.Where(d => d.Id >= SettingsCatalog.FeatureIdBase && d.AppliesTo((SharedMode)read[0].Value)))
+        {
+            if (completed.All(e => e.Key != feature.Id))
+            {
+                // Entries are ordered by id; what is out of order stays so and is refused.
+                var at = completed.FindIndex(e => e.Key > feature.Id);
+                completed.Insert(at < 0 ? completed.Count : at, new KeyValuePair<int, int>(feature.Id, feature.Default));
+            }
+        }
+
+        return completed.ToArray();
+    }
+
+    /// <summary>
+    /// Short form for logs and result files: "classic", "quick", "hard", "custom 555433151544"; features of the mod
+    /// that are not at their default follow as "id=value" ("classic 202=0").
+    /// </summary>
     public string Describe()
     {
         var text = new StringBuilder(Mode.ToString().ToLowerInvariant());
@@ -183,7 +237,7 @@ public sealed class GameSettings : IEquatable<GameSettings>
             text.Append(' ').Append(RuleDigits());
         }
 
-        foreach (var entry in entries.Where(e => e.Key >= SettingsCatalog.FeatureIdBase))
+        foreach (var entry in entries.Where(e => e.Key >= SettingsCatalog.FeatureIdBase && e.Value != SettingsCatalog.Find(e.Key)!.Default))
         {
             text.Append(' ').Append(entry.Key.ToString(CultureInfo.InvariantCulture)).Append('=').Append(entry.Value.ToString(CultureInfo.InvariantCulture));
         }
@@ -195,7 +249,7 @@ public sealed class GameSettings : IEquatable<GameSettings>
     public string RuleDigits() =>
         string.Concat(SettingsCatalog.Rules.Select(r => RuleLevel(r).ToString(CultureInfo.InvariantCulture)));
 
-    /// <summary>Settings from the short form of a launch option: "classic", "quick", "hard", "custom" or "custom:" and twelve digits.</summary>
+    /// <summary>Settings from the short form of a launch option: "classic", "quick", "hard", "custom" or "custom:" and twelve digits; then ":id=value" for features of the mod.</summary>
     public static GameSettings? Parse(string? text)
     {
         if (string.IsNullOrEmpty(text))
@@ -224,13 +278,29 @@ public sealed class GameSettings : IEquatable<GameSettings>
         }
 
         var settings = ForMode(mode);
-        if (parts.Length == 1)
+        var plain = parts.Length;
+        for (; plain > 1 && parts[plain - 1].Contains('='); plain--)
+        {
+            var feature = parts[plain - 1].Split('=');
+            if (feature.Length != 2
+                || !int.TryParse(feature[0], NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                || !int.TryParse(feature[1], NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+                || id < SettingsCatalog.FeatureIdBase
+                || SettingsCatalog.Find(id) is not { } definition || !definition.AppliesTo(mode) || !definition.Allows(value))
+            {
+                return null;
+            }
+
+            settings = settings.With(id, value);
+        }
+
+        if (plain == 1)
         {
             return settings;
         }
 
         var digits = parts[1];
-        if (mode != SharedMode.Custom || parts.Length != 2 || digits.Length != SettingsCatalog.Rules.Count)
+        if (mode != SharedMode.Custom || plain != 2 || digits.Length != SettingsCatalog.Rules.Count)
         {
             return null;
         }
