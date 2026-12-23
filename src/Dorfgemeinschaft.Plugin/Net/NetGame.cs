@@ -35,6 +35,9 @@ internal sealed partial class NetGame : MonoBehaviour
     /// <summary>The picture waits this many placements at most for another player's tile to show up in it.</summary>
     private const int ScreenshotLatestAfter = ScreenshotAfterPlacements + 8;
 
+    /// <summary>Clicks on the rules icon before a test run gives up, 0.7 s apart.</summary>
+    private const int ScoringProbeMaxTries = 15;
+
     /// <summary>Shortest time between two messages about where the local player holds the tile.</summary>
     private const float PreviewIntervalSeconds = 0.1f;
 
@@ -80,6 +83,7 @@ internal sealed partial class NetGame : MonoBehaviour
     private bool removedOnPurpose;
     private bool screenshotTaken;
     private int scoringProbeStep;
+    private int scoringProbeTries;
     private float scoringProbeAt;
     private string scoringCard = "not checked";
     private string turnLock = "not checked";
@@ -830,8 +834,13 @@ internal sealed partial class NetGame : MonoBehaviour
         scoringProbeAt = now + 0.7f;
         switch (scoringProbeStep++)
         {
+            case 0 when !ScoringCard.ClickIcon():
+                // A continued game counts its placements while they are still made again, with the board not shown yet.
+                scoringCard = "icon not under the pointer";
+                scoringProbeStep = ++scoringProbeTries < ScoringProbeMaxTries ? 0 : 3;
+                break;
             case 0:
-                scoringCard = !ScoringCard.ClickIcon() ? "icon not under the pointer" : ScoringCard.IsOpen ? "opened" : "did not open";
+                scoringCard = ScoringCard.IsOpen ? "opened" : "did not open";
                 break;
             case 1:
                 ScreenCapture.CaptureScreenshot(Path.ChangeExtension(setup.ResultPath, null) + "-rules.png", 1);
