@@ -6,8 +6,8 @@ using UnityEngine;
 namespace Dorfgemeinschaft.Plugin.Ui;
 
 /// <summary>
-/// The mod's own images, embedded in the plugin assembly (made by tools/make-github-icon.py and
-/// tools/make-tab-icons.py in the style of the game's menu icons). Loaded once; null if an image cannot be read.
+/// The mod's own images, embedded in the plugin assembly (made by tools/make-github-icon.py,
+/// tools/make-tab-icons.py and tools/make-rules-icon.py in the style of the game's menu icons). Loaded once; null if an image cannot be read.
 /// </summary>
 internal static class ModSprites
 {
@@ -28,6 +28,12 @@ internal static class ModSprites
 
     /// <summary>Page tab "History" under the pointer: the clock filled, its hands cut out.</summary>
     public const string HistoryHover = "tab-history-hover";
+
+    /// <summary>Rules icon of a shared game: hexagon outline with a question mark (tools/make-rules-icon.py).</summary>
+    public const string RulesNormal = "rules-normal";
+
+    /// <summary>Rules icon under the pointer or with the rules open: filled hexagon, the mark cut out.</summary>
+    public const string RulesHover = "rules-hover";
 
     /// <summary>Back of a face-down tile in shared games (tools/make-tile-back.py), a texture for the board.</summary>
     public const string TileBack = "tile-back";

@@ -21,6 +21,9 @@ internal static class GameAssets
     /// <summary>The steep hexagon the game's buttons and badges are made of.</summary>
     public const string Hexagon = "UI_512x512_steep_hexagon_filled";
 
+    /// <summary>A filled rectangle with cut corners, as on the game's cards.</summary>
+    public const string CutCornerCard = "UI_512x512_cornered_rect_5pt_filled";
+
     /// <summary>A thin hexagon outline, for the rings of a ping.</summary>
     public const string HexagonOutline = "UI_128x128_hexagon_handle_rounded_45_outline_3pt";
 
@@ -29,6 +32,7 @@ internal static class GameAssets
 
     public const string BoldFont = "OpenSans-Bold SDF";
     public const string ExtraBoldFont = "OpenSans-ExtraBold SDF";
+    public const string SemiboldFont = "OpenSans-Semibold SDF";
 
     private static readonly Dictionary<string, Sprite?> Sprites = new Dictionary<string, Sprite?>(StringComparer.Ordinal);
     private static readonly Dictionary<string, TMP_FontAsset?> Fonts = new Dictionary<string, TMP_FontAsset?>(StringComparer.Ordinal);

@@ -10,6 +10,7 @@ using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Plugin.Patches;
 using Dorfgemeinschaft.Plugin.Recording;
 using Dorfgemeinschaft.Plugin.Sandbox;
+using Dorfgemeinschaft.Plugin.Ui;
 using Dorfgemeinschaft.Session;
 using UnityEngine;
 
@@ -78,6 +79,9 @@ internal sealed partial class NetGame : MonoBehaviour
     /// <summary>Test runs: the player on seat 1 was removed on purpose (<see cref="InjectedFault.Remove"/>).</summary>
     private bool removedOnPurpose;
     private bool screenshotTaken;
+    private int scoringProbeStep;
+    private float scoringProbeAt;
+    private string scoringCard = "not checked";
     private string turnLock = "not checked";
     private (bool Visible, int Q, int R, int Rotation) sentPreview;
     private float previewSentAt = -1f;
@@ -118,6 +122,9 @@ internal sealed partial class NetGame : MonoBehaviour
     public static float LastOutcomeTime { get; private set; }
 
     public bool IsHost => host != null;
+
+    /// <summary>What the game rewards, for the rules shown in a game; null while no game is ready.</summary>
+    public RewardSystem? Rewards => adapter.Rewards;
 
     /// <summary>One line describing the state of the game, for display.</summary>
     public string Status => status;
@@ -450,6 +457,7 @@ internal sealed partial class NetGame : MonoBehaviour
         TrackGroupGame();
 
         TakeScreenshot(session.PlacementsConfirmed);
+        ProbeScoringCard(session.PlacementsConfirmed);
         ProbeTurnLock(session.PlacementsConfirmed);
         WatchProgress((int)session.State * 1_000_000 + session.PlacementsConfirmed);
     }
@@ -511,6 +519,7 @@ internal sealed partial class NetGame : MonoBehaviour
         TrackGroupGame();
 
         TakeScreenshot(session.PlacementsApplied);
+        ProbeScoringCard(session.PlacementsApplied);
         ProbeTurnLock(session.PlacementsApplied);
         WatchProgress((int)session.State * 1_000_000 + session.PlacementsApplied);
     }
@@ -797,12 +806,43 @@ internal sealed partial class NetGame : MonoBehaviour
     {
         // Preferably with another player's tile on the board, to check its marker.
         var showsPreview = mirrored != null && Time.realtimeSinceStartup - mirroredSince > 0.3f;
-        if (setup.ResultPath != null && !screenshotTaken && placements >= ScreenshotAfterPlacements && IsPlaying
+        if (setup.ResultPath != null && !screenshotTaken && !ScoringCard.IsOpen && placements >= ScreenshotAfterPlacements && IsPlaying
             && (showsPreview || IsCatchingUp || placements >= ScreenshotLatestAfter))
         {
             screenshotTaken = true;
             // The game ships a reduced Unity: only this overload of the call exists.
             ScreenCapture.CaptureScreenshot(Path.ChangeExtension(setup.ResultPath, ".png"), 1);
+        }
+    }
+
+    /// <summary>
+    /// Unattended runs click the rules icon once, through the game's own pointer handling: the card must open, is
+    /// pictured (<c>net-result-NAME-rules.png</c>) and must close with the second click.
+    /// </summary>
+    private void ProbeScoringCard(int placements)
+    {
+        var now = Time.realtimeSinceStartup;
+        if (setup.ResultPath == null || scoringProbeStep > 2 || placements < 1 || !IsPlaying || IsCatchingUp || now < scoringProbeAt)
+        {
+            return;
+        }
+
+        scoringProbeAt = now + 0.7f;
+        switch (scoringProbeStep++)
+        {
+            case 0:
+                scoringCard = !ScoringCard.ClickIcon() ? "icon not under the pointer" : ScoringCard.IsOpen ? "opened" : "did not open";
+                break;
+            case 1:
+                ScreenCapture.CaptureScreenshot(Path.ChangeExtension(setup.ResultPath, null) + "-rules.png", 1);
+                break;
+            default:
+                if (scoringCard == "opened")
+                {
+                    scoringCard = ScoringCard.ClickIcon() && !ScoringCard.IsOpen ? "ok" : "did not close";
+                }
+
+                break;
         }
     }
 
@@ -967,6 +1007,7 @@ internal sealed partial class NetGame : MonoBehaviour
             "rejected-moves: " + rejectedMoves.ToString(CultureInfo.InvariantCulture),
             "turn-lock: " + turnLock,
             "left-over-lock: " + leftOverLock,
+            "scoring-card: " + scoringCard,
             "players: " + (host != null ? $"{playersAtStart} at the start, {playersAtEnd} at the end" : "-"),
             "desync-reports: " + (host?.DesyncReports ?? 0).ToString(CultureInfo.InvariantCulture),
             "longest-silence: " + (host != null ? (host.LongestSilenceMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s" : "-"),

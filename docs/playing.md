@@ -111,6 +111,8 @@ Everyone needs the same version of Dorfromantik and of the mod; if something dif
   at free spots with the mouse; everyone sees a paler tag there.
 - <kbd>G</kbd> pings the spot under the mouse: red rings spread there for six seconds and the name tag lights up for
   everyone. Tags whose spot is off screen wait at the edge with an arrow; clicking one moves the view there.
+- The question mark at the top left opens a small card with what gives points and tiles; another click closes it. Only
+  you see it, and the game goes on.
 - There is no undo: a placed tile stays placed.
 - Unlocks reached during a game take effect at once, as in a game of your own, for everyone at the same tile. (A game
   your save game began before version 0.3.0 still counts them from its next game on, until it is finished.)

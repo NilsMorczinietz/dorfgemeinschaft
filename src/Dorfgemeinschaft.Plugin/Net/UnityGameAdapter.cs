@@ -93,6 +93,9 @@ internal sealed class UnityGameAdapter : IGameAdapter
 
     public int Score => gameReady && placer != null && placer.rewardSystem != null ? placer.rewardSystem.Score : 0;
 
+    /// <summary>What the game rewards, for the rules shown in a game; null while no game is ready.</summary>
+    public RewardSystem? Rewards => gameReady && placer != null ? placer.rewardSystem : null;
+
     /// <summary>A game is to be set up (also again, to rebuild it): seed, settings and, in a group game, the group's start.</summary>
     public event Action<int, GameSettings, GroupStart?>? Starting;
 

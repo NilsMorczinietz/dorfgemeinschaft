@@ -117,7 +117,7 @@ stop_instances() { local name; for name in "${!pid_of[@]}"; do kill_instance "$n
 
 result_of() { echo "$PLUGIN_DATA/net-result-$1.txt"; }
 field() { sed -n "s/^$2: //p" "$(result_of "$1")" | tr -d '\r'; }
-for name in "${names[@]}"; do rm -f "$(result_of "$name")" "$PLUGIN_DATA/net-result-$name.png"; done
+for name in "${names[@]}"; do rm -f "$(result_of "$name")" "$PLUGIN_DATA/net-result-$name.png" "$PLUGIN_DATA/net-result-$name-rules.png"; done
 
 # The sandbox profile of an instance appears as soon as its plugin has loaded.
 plugin_loaded() { [ -n "$(find "$PLUGIN_DATA/sandbox" -maxdepth 1 -name "run-*-$1" -newer "$started" 2>/dev/null)" ]; }
@@ -304,6 +304,7 @@ case "$scenario" in
       check "$name saw the others' pings" '[ "$(field '"$name"' beacons-shown)" -gt 0 ]'
       # In a very short game the others' tiles may all lie in the middle of the view: one player is enough there.
       if [ "$moves" -eq 0 ] || [ "$moves" -ge 8 ]; then
+        check "$name opened and closed the rules" '[ "$(field '"$name"' scoring-card)" = ok ]'
         check "$name moved the view to another player" '[ "$(field '"$name"' focus-moves)" -gt 0 ]'
         check "$name stopped showing a tile the player on turn no longer held" '[ "$(field '"$name"' previews-hidden)" -gt 0 ]'
       fi

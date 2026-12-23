@@ -49,7 +49,7 @@ public class UiStringsTests
         Assert.Equal("1234 tiles placed, 56789 points together.", UiStrings.Format(UiLanguage.English, UiText.OutcomeGameOver, 1234, 56789));
 
         // A German text that equals the English one is a forgotten translation, except where both languages write it alike.
-        var alike = new[] { UiText.HistoryPlayer, UiText.RulesStandard, UiText.GroupCardHost };
+        var alike = new[] { UiText.HistoryPlayer, UiText.RulesStandard, UiText.GroupCardHost, UiText.ScoringNoteQuest };
         var untranslated = Enum.GetValues<UiText>()
             .Where(t => !alike.Contains(t) && UiStrings.Get(UiLanguage.German, t) == UiStrings.Get(UiLanguage.English, t))
             .ToList();

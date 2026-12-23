@@ -158,6 +158,23 @@ public enum UiText
     RemoveMemberText,
     RemoveMember,
     SelfRemoved,
+    ScoringTitle,
+    ScoringPoints,
+    ScoringTiles,
+    ScoringEdge,
+    ScoringPerfect,
+    ScoringQuest,
+    ScoringFlag,
+    ScoringNoteEdge,
+    ScoringNoteEdgeText,
+    ScoringNotePerfect,
+    ScoringNotePerfectText,
+    ScoringNoteQuest,
+    ScoringNoteQuestText,
+    ScoringNoteFlag,
+    ScoringNoteFlagText,
+    ScoringNoteEnd,
+    ScoringNoteEndText,
     DeleteGroupNote,
     DeleteGroup,
     SavesNewer,
@@ -357,6 +374,33 @@ public static class UiStrings
         [UiText.SelfRemoved] = T(
             "You were removed from this save game and cannot play it any more; you can only delete your copy.",
             "Du wurdest aus diesem Spielstand entfernt und kannst ihn nicht mehr spielen, nur noch deine Kopie löschen."),
+        [UiText.ScoringTitle] = T("How to score", "So gibt es Punkte"),
+        [UiText.ScoringPoints] = T("Points", "Punkte"),
+        [UiText.ScoringTiles] = T("Tiles", "Plättchen"),
+        [UiText.ScoringEdge] = T("Each matching edge", "Jede passende Kante"),
+        [UiText.ScoringPerfect] = T("Perfect tile", "Perfektes Plättchen"),
+        [UiText.ScoringQuest] = T("Quest fulfilled", "Quest erfüllt"),
+        [UiText.ScoringFlag] = T("Flag quest fulfilled", "Fahnen-Quest erfüllt"),
+        [UiText.ScoringNoteEdge] = T("Matching", "Passend"),
+        [UiText.ScoringNoteEdgeText] = T(
+            "Forest to forest, meadow to meadow and so on. Rivers and rails must always match.",
+            "Wald an Wald, Wiese an Wiese und so weiter. Flüsse und Schienen müssen immer passen."),
+        [UiText.ScoringNotePerfect] = T("Perfect", "Perfekt"),
+        [UiText.ScoringNotePerfectText] = T(
+            "All six edges match. Counts for neighbors too.",
+            "Alle sechs Kanten passen. Zählt auch bei Nachbarn."),
+        [UiText.ScoringNoteQuest] = T("Quest", "Quest"),
+        [UiText.ScoringNoteQuestText] = T(
+            "How many are missing: with + at least, else exactly.",
+            "So viele fehlen noch: mit + mindestens, sonst genau."),
+        [UiText.ScoringNoteFlag] = T("Flag", "Fahne"),
+        [UiText.ScoringNoteFlagText] = T(
+            "Close the group so that no edge stays open.",
+            "Schließe die Gruppe, sodass keine Kante offen bleibt."),
+        [UiText.ScoringNoteEnd] = T("End", "Ende"),
+        [UiText.ScoringNoteEndText] = T(
+            "When the stack is empty. Points count for everyone.",
+            "Wenn der Stapel leer ist. Punkte zählen gemeinsam."),
     };
 
     /// <summary>Every text key, for checks.</summary>
