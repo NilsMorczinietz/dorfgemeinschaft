@@ -6,6 +6,7 @@ using System.Linq;
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Localization;
 using Dorfgemeinschaft.Plugin.Net;
+using Dorfgemeinschaft.Plugin.Patches;
 using Dorfgemeinschaft.Plugin.Recording;
 using Dorfgemeinschaft.Plugin.Ui;
 using Dorfgemeinschaft.Plugin.Updates;
@@ -170,7 +171,8 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 failure = "the multiplayer menu could not be built from the game's interface";
                 break;
             case 0 when stage == Stage.Idle && menu.IsBuilt && waited > 3f:
-                // The start screen with the Multiplayer entry in its menu on the left.
+                // The start screen with the Multiplayer entry in its menu on the left, the own game's mode at the top right.
+                failure = LabelledMultiplayer() ? "the start screen says Multiplayer without a table" : null;
                 ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-home.png", 1);
                 NextSelfTestStep();
                 break;
@@ -192,7 +194,17 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, ".png"), 1);
                 NextSelfTestStep();
                 break;
-            case 5 when net != null && waited > 1f:
+            case 5 when waited > 1f:
+                MainMenuUi.Instance.SwitchToScreen(MainMenuScreenType.NavigationBar);
+                NextSelfTestStep();
+                break;
+            case 6 when waited > 1.5f:
+                // The start screen again, now with a table: its corner says Multiplayer instead of the mode.
+                failure = LabelledMultiplayer() ? null : $"with a table the start screen says '{MultiplayerMenuPatches.ModeLabelText}'";
+                ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-home-table.png", 1);
+                NextSelfTestStep();
+                break;
+            case 7 when net != null && waited > 1f:
                 // Alone at the table and already able to begin: a game can start with the host alone.
                 failure = !net.IsHost || !net.InLobby || !net.CanStartGame || net.PlayerCount != 1
                     ? $"unexpected lobby state: {net.Status}"
@@ -200,12 +212,14 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 net.Leave();
                 NextSelfTestStep();
                 break;
-            case 6 when stage == Stage.Idle && NetGame.Active == null && waited > 1f:
+            case 8 when stage == Stage.Idle && NetGame.Active == null && waited > 1f:
+                failure = LabelledMultiplayer() ? "the start screen still says Multiplayer after leaving" : null;
+
                 // Hosted again: the game window is then closed with the lobby open, as a player may do.
                 Host();
                 NextSelfTestStep();
                 break;
-            case 7 when stage == Stage.InGame && net != null && memberCount == 1 && waited > 2f:
+            case 9 when stage == Stage.InGame && net != null && memberCount == 1 && waited > 2f:
                 FinishSelfTest(true, "menu entry and screen built, lobby hosted from it, shown with one member and left; hosted again and the game closed");
                 return;
         }
@@ -215,6 +229,8 @@ internal sealed partial class SteamLobby : MonoBehaviour
             FinishSelfTest(false, failure ?? $"stuck in step {selfTestStep}, stage {stage}: {message?.Invoke()}");
         }
     }
+
+    private static bool LabelledMultiplayer() => MultiplayerMenuPatches.ModeLabelText == Localizer.T(UiText.MenuEntry);
 
     private void NextSelfTestStep()
     {

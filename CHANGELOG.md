@@ -10,6 +10,10 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
   with what gives points and tiles, what counts as matching and perfect, and when the game ends. A second click, or a
   click on the card, closes it. Every player opens it for themselves; the game goes on meanwhile.
 
+### Changed
+- While you host or sit at a table, the start screen says "Multiplayer" at the top right instead of the mode of your
+  own game.
+
 ## [0.5.3] - 2026-12-23
 
 ### Fixed

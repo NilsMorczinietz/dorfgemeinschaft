@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dorfgemeinschaft.Localization;
+using Dorfgemeinschaft.Plugin.Patches;
 using Dorfgemeinschaft.Updates;
 using Dorfromantik;
 using Dorfromantik.UI;
@@ -177,6 +178,7 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
 
     private void Update()
     {
+        MultiplayerMenuPatches.RefreshModeLabel();
         if (GaveUp)
         {
             return;
