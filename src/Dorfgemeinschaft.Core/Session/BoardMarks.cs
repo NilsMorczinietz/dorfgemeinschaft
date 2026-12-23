@@ -1,18 +1,20 @@
 using System.Collections.Generic;
 using System.Linq;
+using Dorfgemeinschaft.Hearts;
 
 namespace Dorfgemeinschaft.Session;
 
 /// <summary>Where another player, now on turn, holds the tile before placing it.</summary>
 public readonly struct PlayerPreview
 {
-    public PlayerPreview(int playerIndex, bool visible, int q, int r, int rotation)
+    public PlayerPreview(int playerIndex, bool visible, int q, int r, int rotation, HeartKind heart = HeartKind.None)
     {
         PlayerIndex = playerIndex;
         Visible = visible;
         Q = q;
         R = r;
         Rotation = rotation;
+        Heart = heart;
     }
 
     public int PlayerIndex { get; }
@@ -25,6 +27,9 @@ public readonly struct PlayerPreview
     public int R { get; }
 
     public int Rotation { get; }
+
+    /// <summary>The heart on the held tile.</summary>
+    public HeartKind Heart { get; }
 }
 
 /// <summary>The most recent placement on the shared board and who made it.</summary>

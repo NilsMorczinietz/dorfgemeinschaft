@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Launch;
 using Dorfgemeinschaft.Localization;
 using Dorfgemeinschaft.Plugin.Groups;
@@ -407,12 +408,12 @@ internal sealed partial class NetGame
         startedPlan = desk.Plan;
 
         // Never -1: that is the game's marker for "no fixed seed".
-        var begun = desk.BeginAsHost(setup.Seed ?? new System.Random().Next(0, int.MaxValue), PresentMembers(now), now, setup.Unlocks, LobbySettings);
+        var begun = desk.BeginAsHost(setup.Seed ?? new System.Random().Next(0, int.MaxValue), PresentMembers(now), now, setup.Unlocks, LobbySettings, setup.HeartSteps);
         playersAtStart = session.PlayerCount;
         groupGameStarted = true;
         startedUnlocks = begun.Start.Unlocks;
         Plugin.Log.LogInfo($"Groups: playing with {Describe(desk.Current, startedPlan.Value)}; unlocks {UnlockRule(begun.Start.Unlocks)}.");
-        session.StartGame(begun.Seed, begun.Settings, begun.Start, begun.Restore, begun.RestorePlacers);
+        session.StartGame(begun.Seed, begun.Settings, begun.Start, begun.Restore, begun.RestorePlacers, begun.Hearts);
         SaveGroups(force: true);
     }
 
@@ -424,7 +425,7 @@ internal sealed partial class NetGame
             return;
         }
 
-        if (!desk.BeginAsGuest(start, client.HostKey, seed, Now(), settings))
+        if (!desk.BeginAsGuest(start, client.HostKey, seed, Now(), settings, client.Hearts.Stock))
         {
             // Somebody else's save game, or a table that claims another host: played, but no copy changes.
             Plugin.Log.LogWarning("Groups: the table's save game belongs to another host; this game is not saved here.");
@@ -504,7 +505,12 @@ internal sealed partial class NetGame
             // The host's moment of the end for everyone, so that each copy of the history records the game alike.
             var ended = host is { Ended: > 0 } ? host.Ended : client is { FinalEnded: > 0 } ? client.FinalEnded : Now();
             desk.Progressed(placements, Placers, reached, Now());
-            desk.Finished(adapter.Score, reached, ended, host?.Tally ?? (client?.FinalTally is { Count: > 0 } tally ? tally : null));
+            var stepsBefore = desk.Current?.HeartSteps ?? 0;
+            desk.Finished(adapter.Score, reached, ended, host?.Tally ?? (client?.FinalTally is { Count: > 0 } tally ? tally : null), host?.HeartPoints ?? client?.HeartPoints ?? 0);
+            if (desk.Current is { } further)
+            {
+                outcome = outcome.WithHeartSteps(stepsBefore, further.HeartSteps);
+            }
         }
         else
         {
@@ -565,6 +571,7 @@ internal sealed partial class NetGame
             : string.Join(", ", group.Members.Where(m => m.Removed).Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal)));
         yield return "group-unlocked: " + (group == null ? "-" : group.Progress.CompletedFrom(everything).UnlockedRewards.ToString(CultureInfo.InvariantCulture)
             + " of " + everything.Rewards.Count.ToString(CultureInfo.InvariantCulture));
+        yield return "group-heart-steps: " + (group == null ? "-" : group.HeartSteps.ToString(CultureInfo.InvariantCulture) + ", next game with " + HeartPath.StockAt(group.HeartSteps));
         yield return "game-settings: " + (host?.Settings ?? client?.Settings ?? GameSettings.Classic).Describe();
         yield return "group-history: " + (group?.History.Count ?? 0).ToString(CultureInfo.InvariantCulture) + " games, "
             + (group == null ? "-" : GameHistory.Hash(group.History).ToString("x8", CultureInfo.InvariantCulture));
@@ -574,6 +581,7 @@ internal sealed partial class NetGame
             last.Ending.ToString().ToLowerInvariant(),
             last.Settings.Describe().Replace(' ', ':'),
             last.Score.ToString(CultureInfo.InvariantCulture) + " points",
+            last.HeartPoints.ToString(CultureInfo.InvariantCulture) + " by hearts",
             last.Tiles.ToString(CultureInfo.InvariantCulture) + " tiles",
             last.Unlocked.ToString(CultureInfo.InvariantCulture) + " unlocked",
             last.Players.Count.ToString(CultureInfo.InvariantCulture) + " players"));
@@ -585,7 +593,7 @@ internal sealed partial class NetGame
         return group == null
             ? desk.Plan.ToString()
             : string.Join("|", desk.Plan, group.Id, MembersSignature(group), group.Open?.Id, group.Open?.Length, group.Progress.Hash(), group.Closed.Count, group.GamesFinished,
-                GameHistory.Hash(group.History), group.Title, group.TitleChanged);
+                GameHistory.Hash(group.History), group.Title, group.TitleChanged, group.HeartSteps);
     }
 
     private static string MembersSignature(Group group) =>

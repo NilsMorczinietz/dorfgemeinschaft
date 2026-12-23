@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Localization;
 using Dorfgemeinschaft.Plugin.Patches;
 using Dorfgemeinschaft.Settings;
@@ -49,6 +51,12 @@ internal sealed partial class MultiplayerMenu
         private const float ToggleRowHeight = 70f;
 
         private const float ToggleTextSize = 36f;
+
+        /// <summary>The path to the hearts: icons on a line, their steps below.</summary>
+        private const float HeartTrackHeight = 100f;
+        private const float HeartTrackInset = 44f;
+        private const float HeartIconSize = 64f;
+        private const float HeartLineHeight = 8f;
 
         /// <summary>The statistics icon is drawn in a hexagon: a little larger than the figures to look as big.</summary>
         private const float PageStatsSize = 60f;
@@ -450,6 +458,91 @@ internal sealed partial class MultiplayerMenu
                 change(next);
             });
             return button;
+        }
+
+        /// <summary>
+        /// The path to the hearts: a line, filled as far as the save game has come, with each heart at its step, pale
+        /// until it is reached, and the step's number below.
+        /// </summary>
+        public static void HeartTrack(Transform parent, MenuHeartPath path)
+        {
+            var row = new GameObject("HeartPath", typeof(RectTransform), typeof(LayoutElement));
+            row.transform.SetParent(parent, false);
+            var element = row.GetComponent<LayoutElement>();
+            element.minHeight = element.preferredHeight = HeartTrackHeight;
+            element.flexibleHeight = 0f;
+
+            // Room at both ends for half a heart.
+            var track = Part("Track", row.transform);
+            track.anchorMin = new Vector2(0f, 1f);
+            track.anchorMax = new Vector2(1f, 1f);
+            track.offsetMin = new Vector2(HeartTrackInset, -(HeartIconSize / 2f) - (HeartLineHeight / 2f));
+            track.offsetMax = new Vector2(-HeartTrackInset, -(HeartIconSize / 2f) + (HeartLineHeight / 2f));
+
+            var stages = HeartPath.Stages;
+            var last = stages[stages.Count - 1].Steps;
+            var before = 0;
+            foreach (var stage in stages)
+            {
+                var reached = path.Steps >= stage.Steps;
+                var at = (float)stage.Steps / last;
+
+                // The line goes from heart to heart, so it does not shine through the pale ones.
+                var stretch = Part("Stretch", track);
+                stretch.anchorMin = new Vector2((float)before / last, 0f);
+                stretch.anchorMax = new Vector2(at, 1f);
+                stretch.offsetMin = new Vector2(before == 0 ? 0f : HeartIconSize * 0.42f, 0f);
+                stretch.offsetMax = new Vector2(-HeartIconSize * 0.42f, 0f);
+                Line(stretch, 1f, 0.3f);
+                Line(stretch, Mathf.Clamp01((float)(path.Steps - before) / (stage.Steps - before)), 1f);
+                before = stage.Steps;
+
+                var icon = Part("Heart", track, typeof(Image));
+                icon.anchorMin = icon.anchorMax = new Vector2(at, 0.5f);
+                icon.sizeDelta = new Vector2(HeartIconSize, HeartIconSize);
+                var image = icon.GetComponent<Image>();
+                image.sprite = ModSprites.Get(stage.Kind == HeartKind.Gold ? ModSprites.HeartGold : ModSprites.HeartRed);
+                image.preserveAspect = true;
+                image.raycastTarget = false;
+                image.color = reached ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+
+                var number = Part("Step", track, typeof(TextMeshProUGUI));
+                number.anchorMin = number.anchorMax = new Vector2(at, 0.5f);
+                number.anchoredPosition = new Vector2(0f, -(HeartIconSize / 2f) - 12f);
+                number.sizeDelta = new Vector2(80f, 30f);
+                var label = number.GetComponent<TextMeshProUGUI>();
+                label.font = GameAssets.Font(GameAssets.BoldFont) ?? TMP_Settings.defaultFontAsset;
+                label.fontSize = 24f;
+                label.alignment = TextAlignmentOptions.Center;
+                label.enableWordWrapping = false;
+                label.raycastTarget = false;
+                label.color = new Color(1f, 1f, 1f, reached ? 1f : 0.7f);
+                label.text = stage.Steps.ToString(CultureInfo.InvariantCulture);
+            }
+
+            void Line(RectTransform along, float part, float alpha)
+            {
+                if (part <= 0f)
+                {
+                    return;
+                }
+
+                var line = Part("Line", along, typeof(Image));
+                line.anchorMin = Vector2.zero;
+                line.anchorMax = new Vector2(part, 1f);
+                line.offsetMin = line.offsetMax = Vector2.zero;
+                var image = line.GetComponent<Image>();
+                image.color = new Color(1f, 1f, 1f, alpha);
+                image.raycastTarget = false;
+            }
+
+            static RectTransform Part(string name, Transform holder, params Type[] parts)
+            {
+                var part = new GameObject(name, parts) { layer = GameAssets.InterfaceLayer };
+                var rect = part.GetComponent<RectTransform>() ?? part.AddComponent<RectTransform>();
+                rect.SetParent(holder, false);
+                return rect;
+            }
         }
 
         /// <summary>The game's check box row without its own workings; null if its parts are not as expected.</summary>

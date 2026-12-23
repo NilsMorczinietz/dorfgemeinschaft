@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Recording;
 using Xunit;
@@ -93,6 +94,17 @@ public class GroupTitleTests
     }
 
     /// <summary>
+    /// The body of the group's file as version 9 wrote it: without the section about hearts at its end (the steps; for
+    /// an open game its stock and the number of placements with a heart: none; four bytes per game of the history).
+    /// </summary>
+    internal static byte[] Version9BodyOf(Group group)
+    {
+        Assert.True(group.Open == null || group.Open.Moves.All(m => m.Heart == HeartKind.None));
+        var body = BodyOf(GroupCodec.EncodeFile(group));
+        return body.Take(body.Length - 4 - (group.Open != null ? 3 : 0) - (4 * group.History.Count)).ToArray();
+    }
+
+    /// <summary>
     /// The body of the group's file as files before version 3 had it: the open game's placements
     /// without who placed them (nobody is known in <paramref name="group"/>), without the rule
     /// for its unlocks (version 4) and without settings and history (version 5).
@@ -118,7 +130,7 @@ public class GroupTitleTests
     }
 
     /// <summary>
-    /// A group file of an older version around this body (of the current version, as the tests derive older bodies
+    /// A group file of an older version around this body (of version 9, as the tests derive older bodies
     /// from it), with its own checksum. Before version 8 the group had no host (its last byte: none noted), before
     /// version 7 no time of its last renaming (the eight bytes before), before version 6 members had no state: all are
     /// taken out of the body here.
@@ -148,7 +160,7 @@ public class GroupTitleTests
     /// <summary>A group file that claims this version around exactly this body, with its checksum.</summary>
     internal static byte[] RawFile(int version, byte[] body)
     {
-        var old = new PacketWriter();
+        var old = new PacketWriter(body.Length + 32);
         foreach (var b in "DGRP")
         {
             old.WriteByte((byte)b);
@@ -206,15 +218,15 @@ public class GroupTitleTests
         var offer = GroupCodec.EncodeOffer(new GroupOffer(1, GroupPlan.NewGame, Titled(GroupTests.Sample(), "Abc").Summary()));
         Assert.True(GroupCodec.TryDecodeOffer(offer, out _));
 
-        // The title comes last but for the time of its renaming (eight bytes): a control character in it.
-        var end = offer.Length - 8;
+        // A control character in the title.
+        var at = Enumerable.Range(0, offer.Length - 2).Single(i => offer[i] == 'A' && offer[i + 1] == 'b' && offer[i + 2] == 'c');
         var hostile = offer.ToArray();
-        hostile[end - 2] = 0x07;
+        hostile[at + 1] = 0x07;
         Assert.False(GroupCodec.TryDecodeOffer(hostile, out _));
 
         // Spaces around it would not have survived cleaning either.
-        hostile[end - 2] = (byte)' ';
-        hostile[end - 1] = (byte)' ';
+        hostile = offer.ToArray();
+        hostile[at + 2] = (byte)' ';
         Assert.False(GroupCodec.TryDecodeOffer(hostile, out _));
     }
 
@@ -282,7 +294,7 @@ public class GroupTitleTests
     public void FilesFromBeforeRenamingAreReadWithTheFoundersName()
     {
         var group = Titled(GroupTests.Sample(moves: 3), "Abendrunde");
-        Assert.True(GroupCodec.TryDecodeFile(OldFile(6, BodyOf(GroupCodec.EncodeFile(group))), out var read));
+        Assert.True(GroupCodec.TryDecodeFile(OldFile(6, Version9BodyOf(group)), out var read));
         Assert.Equal(("Abendrunde", 0L), (read!.Title, read.TitleChanged));
     }
 

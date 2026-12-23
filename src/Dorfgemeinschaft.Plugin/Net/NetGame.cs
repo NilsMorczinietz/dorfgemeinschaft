@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Launch;
 using Dorfgemeinschaft.Localization;
 using Dorfgemeinschaft.Net;
@@ -87,7 +88,7 @@ internal sealed partial class NetGame : MonoBehaviour
     private float scoringProbeAt;
     private string scoringCard = "not checked";
     private string turnLock = "not checked";
-    private (bool Visible, int Q, int R, int Rotation) sentPreview;
+    private (bool Visible, int Q, int R, int Rotation, HeartKind Heart) sentPreview;
     private float previewSentAt = -1f;
     private PlayerPreview? mirrored;
     private float mirroredSince;
@@ -248,8 +249,8 @@ internal sealed partial class NetGame : MonoBehaviour
 
         var rotation = placer.CurrentTile.RotationIndex;
         var accepted = host != null
-            ? host.RequestLocalPlace(slot.GridPos.x, slot.GridPos.y, rotation)
-            : client != null && client.RequestLocalPlace(slot.GridPos.x, slot.GridPos.y, rotation);
+            ? host.RequestLocalPlace(slot.GridPos.x, slot.GridPos.y, rotation, heartInHand)
+            : client != null && client.RequestLocalPlace(slot.GridPos.x, slot.GridPos.y, rotation, heartInHand);
         if (!accepted)
         {
             Plugin.Log.LogDebug("Placement ignored: it is not this player's turn.");
@@ -407,6 +408,7 @@ internal sealed partial class NetGame : MonoBehaviour
     private void UpdateHost(HostSession session)
     {
         session.Update();
+        UpdateHeartInHand();
         status = session.State == HostState.Playing
             ? $"{Players(session.PlayerCount)} · {Turn(session.IsLocalTurn, session.CurrentPlayer)}"
             : $"host · {session.State} · {Players(session.PlayerCount)}";
@@ -446,7 +448,7 @@ internal sealed partial class NetGame : MonoBehaviour
                     Finish(
                         true,
                         $"game over after {session.PlacementsConfirmed} placements, score {adapter.Score}",
-                        GameOutcome.GameOver(session.PlacementsConfirmed, adapter.Score, session.Tally));
+                        GameOutcome.GameOver(session.PlacementsConfirmed, adapter.Score, session.Tally, session.HeartPoints));
                 }
 
                 return;
@@ -469,6 +471,7 @@ internal sealed partial class NetGame : MonoBehaviour
     private void UpdateClient(ClientSession session)
     {
         session.Update();
+        UpdateHeartInHand();
         status = session.IsCatchingUp
             ? $"player {session.PlayerIndex + 1} · catching up"
             : session.State == ClientState.Playing
@@ -496,7 +499,7 @@ internal sealed partial class NetGame : MonoBehaviour
                 Finish(
                     true,
                     $"game over after {session.PlacementsApplied} placements, score {adapter.Score}",
-                    adapter.IsGameOver ? GameOutcome.GameOver(session.PlacementsApplied, adapter.Score, session.FinalTally) : GameOutcome.Of(OutcomeKind.EndedByHost));
+                    adapter.IsGameOver ? GameOutcome.GameOver(session.PlacementsApplied, adapter.Score, session.FinalTally, session.HeartPoints) : GameOutcome.Of(OutcomeKind.EndedByHost));
                 return;
             case ClientState.Rejected when session.Rejection?.Reason == RejectReason.GameKeepsDiverging:
                 Finish(false, "this game kept drifting from the host's and was removed", GameOutcome.Of(OutcomeKind.KeptDrifting));
@@ -542,14 +545,14 @@ internal sealed partial class NetGame : MonoBehaviour
         }
 
         var visible = adapter.TryGetLocalPreview(out var q, out var r, out var rotation);
-        var preview = (visible, q, r, rotation);
+        var preview = (visible, q, r, rotation, heartInHand);
         var now = Time.realtimeSinceStartup;
         if (preview == sentPreview || now - previewSentAt < PreviewIntervalSeconds)
         {
             return;
         }
 
-        var sent = host != null ? host.ShowLocalPreview(visible, q, r, rotation) : client!.ShowLocalPreview(visible, q, r, rotation);
+        var sent = host != null ? host.ShowLocalPreview(visible, q, r, rotation, heartInHand) : client!.ShowLocalPreview(visible, q, r, rotation, heartInHand);
         if (sent)
         {
             sentPreview = preview;
@@ -930,9 +933,15 @@ internal sealed partial class NetGame : MonoBehaviour
             // Every third tile the bot first takes it off the board for a while, like a player moving the mouse
             // away, so the runs check that the others stop showing it (the moves themselves stay the same).
             botLetsGo = botHold != null && ++botHolds % 3 == 2;
+            if (botHold != null && heartInHand == HeartKind.None)
+            {
+                PickBotHeart(playerIndex);
+            }
+
             return;
         }
 
+        PictureHeldHeart(now - hold.Since);
         if (botLetsGo && now - hold.Since >= BotHoverSeconds)
         {
             botLetsGo = false;
@@ -1037,6 +1046,9 @@ internal sealed partial class NetGame : MonoBehaviour
                 + (unlockedInGame.Count > 0 ? " (" + string.Join(", ", unlockedInGame) + ")" : string.Empty),
             $"recording: {(recordingPath == null ? "-" : Path.GetFileName(recordingPath))}",
             "tally: " + TallyLine(host?.Tally ?? client?.FinalTally),
+            "hearts: " + HeartsLine(),
+            "heart-clicks: " + heartClicks.ToString(CultureInfo.InvariantCulture) + " ok, " + heartClicksMissed.ToString(CultureInfo.InvariantCulture) + " missed",
+            "heart-blocks: " + HeartPieces.Shown.ToString(CultureInfo.InvariantCulture),
         };
         lines.AddRange(GroupResultLines());
 

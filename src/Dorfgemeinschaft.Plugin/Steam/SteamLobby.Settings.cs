@@ -427,8 +427,9 @@ internal sealed partial class SteamLobby
     }
 
     /// <summary>
-    /// What the host switches on or off for everyone at the table, each with a line on what it means now. Guests see
-    /// the host's choice; during a game it stays as it began. A further setting is one more switch here.
+    /// What the host switches on or off for everyone at the table, named so that it needs no explanation. Guests see
+    /// the host's choice; during a game it stays as it began. A further setting is one more switch here. Below them the
+    /// save game's path to its hearts, as a picture only.
     /// </summary>
     private void AddSettingsPage(MenuContent content, NetGame net)
     {
@@ -438,7 +439,19 @@ internal sealed partial class SteamLobby
         content.Text(Localizer.T(!net.IsHost ? UiText.SettingsHintGuest : net.InLobby ? UiText.SettingsHint : UiText.SettingsHintPlaying));
 
         content.Toggle(new MenuToggle(Localizer.T(UiText.HideStack), settings.HidesStack, net.CanChooseDisplay ? net.ChooseHiddenStack : null));
-        content.Text(Localizer.T(settings.HidesStack ? UiText.HideStackOn : UiText.HideStackOff));
+        content.Toggle(new MenuToggle(
+            Localizer.T(UiText.Hearts),
+            settings.UsesHearts,
+            net.CanChooseSettings ? on => net.ChooseSettings(net.LobbySettings.WithHearts(on)) : null));
+
+        // Only the open game needs a word: its hearts are locked although the host chooses.
+        if (net.InLobby && net.LobbyPlan == GroupPlan.Continue)
+        {
+            content.Text(Localizer.T(UiText.HeartsOpenGame));
+        }
+
+        content.Heading(Localizer.T(UiText.HeartPathTitle));
+        content.HeartPath(new MenuHeartPath(net.LobbyGroup?.HeartSteps ?? 0));
     }
 
     private void AddRulesPage(MenuContent content, NetGame net)
@@ -514,7 +527,7 @@ internal sealed partial class SteamLobby
             content.Row(new MenuRow(
                 record.Settings.Mode,
                 Day(record.Ended),
-                finished ? Localizer.F(UiText.HistoryRowFinished, record.Score, record.Tiles) : Localizer.F(UiText.HistoryRowAbandoned, record.Score),
+                finished ? Localizer.F(UiText.HistoryRowFinished, record.Total, record.Tiles) : Localizer.F(UiText.HistoryRowAbandoned, record.Score),
                 faded: !finished,
                 () => shownGame = shown));
         }
@@ -554,8 +567,13 @@ internal sealed partial class SteamLobby
         var lines = new List<string>
         {
             Localizer.F(record.Ending == GameEnding.Finished ? UiText.HistoryFinishedAt : UiText.HistoryAbandonedAt, Day(record.Ended), Clock(record.Ended)),
-            Localizer.F(UiText.HistoryResult, record.Score, record.Tiles, record.Unlocked),
+            Localizer.F(UiText.HistoryResult, record.Total, record.Tiles, record.Unlocked),
         };
+        if (record.HeartPoints > 0)
+        {
+            lines.Add(Localizer.F(UiText.HistoryHearts, record.HeartPoints));
+        }
+
         if (record.Settings.Mode == SharedMode.Custom)
         {
             var rules = GameModeInfo.ChangedRules(record.Settings);

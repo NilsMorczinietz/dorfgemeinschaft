@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Protocol;
 using Dorfgemeinschaft.Recording;
@@ -71,6 +72,7 @@ public sealed class HostSession
     private readonly Dictionary<int, Player> playersByPeer = new Dictionary<int, Player>();
     private readonly Dictionary<int, long> unintroducedPeers = new Dictionary<int, long>();
     private readonly List<byte[]> record = new List<byte[]>();
+    private readonly HeartTable hearts = new HeartTable();
     private PendingMove? pending;
     private int gameSeed;
     private GameSettings gameSettings = GameSettings.Classic;
@@ -252,6 +254,14 @@ public sealed class HostSession
     /// <summary>Tiles and points per player so far; sent to everyone with the end of the game.</summary>
     public IReadOnlyList<PlayerTally> Tally => GameTally.Count(placements, placers);
 
+    /// <summary>The hearts of the current game: the stock it began with, what is left, where the others lie.</summary>
+    public HeartTable Hearts => hearts;
+
+    /// <summary>What the hearts on the board are worth now; after the end what they brought.</summary>
+    public int HeartPoints => State == HostState.Over ? finalHeartPoints : hearts.Points(game.MatchingEdges);
+
+    private int finalHeartPoints;
+
     /// <summary>When the game ended (Unix milliseconds, as given to <see cref="EndGame"/>); 0 before.</summary>
     public long Ended { get; private set; }
 
@@ -302,7 +312,7 @@ public sealed class HostSession
 
     /// <summary>
     /// Shows everyone in the lobby (and whoever joins it later) how the next game will be played.
-    /// Only shown: the game is set up with the settings given to <see cref="StartGame(int, GameSettings, GroupStart, IReadOnlyList{PlacementRecord}, IReadOnlyList{string})"/>.
+    /// Only shown: the game is set up with the settings given to <see cref="StartGame(int, GameSettings, GroupStart, IReadOnlyList{PlacementRecord}, IReadOnlyList{string}, HeartStock)"/>.
     /// </summary>
     public void ShowSettings(GameSettings settings)
     {
@@ -329,7 +339,8 @@ public sealed class HostSession
     /// </summary>
     /// <param name="settings">How the game is played; a continued game keeps the settings it was begun with.</param>
     /// <param name="restorePlacers">Who placed each of <paramref name="restore"/> ("" if unknown); missing entries count as unknown.</param>
-    public void StartGame(int seed, GameSettings settings, GroupStart? groupStart, IReadOnlyList<PlacementRecord>? restore, IReadOnlyList<string>? restorePlacers = null)
+    /// <param name="stock">The hearts the game begins with; a continued game has those it was begun with.</param>
+    public void StartGame(int seed, GameSettings settings, GroupStart? groupStart, IReadOnlyList<PlacementRecord>? restore, IReadOnlyList<string>? restorePlacers = null, HeartStock stock = default)
     {
         if (settings == null)
         {
@@ -344,6 +355,7 @@ public sealed class HostSession
         State = HostState.Starting;
         gameSeed = seed;
         gameSettings = settings;
+        hearts.Begin(stock);
         generatorKnown = false;
         start = groupStart;
         startDocument = groupStart != null ? GroupCodec.EncodeStart(groupStart) : null;
@@ -369,7 +381,7 @@ public sealed class HostSession
             }
         }
 
-        Broadcast(new StartGameMessage(seed, players.Count, settings));
+        Broadcast(new StartGameMessage(seed, players.Count, settings, hearts: stock));
         game.StartNewGame(seed, settings, groupStart);
         log("Starting a game (" + settings.Describe() + ") for " + Int(PlayerCount) + " players" + (toRestore.Count > 0 ? ", continuing after " + Int(toRestore.Count) + " placements." : "."));
     }
@@ -412,14 +424,14 @@ public sealed class HostSession
     /// Shows the others where the host holds the tile during its turn. Returns false when it is not
     /// the host's turn. Call on change only; the caller limits how often.
     /// </summary>
-    public bool ShowLocalPreview(bool visible, int q, int r, int rotation)
+    public bool ShowLocalPreview(bool visible, int q, int r, int rotation, HeartKind heart = HeartKind.None)
     {
         if (!IsLocalTurn)
         {
             return false;
         }
 
-        SendToSynced(new PreviewMessage(LocalPlayer, visible, q, r, rotation), except: LocalPlayer);
+        SendToSynced(new PreviewMessage(LocalPlayer, visible, q, r, rotation, heart), except: LocalPlayer);
         return true;
     }
 
@@ -451,14 +463,14 @@ public sealed class HostSession
     }
 
     /// <summary>The host player's own move. Returns false if it is not the host's turn.</summary>
-    public bool RequestLocalPlace(int q, int r, int rotation)
+    public bool RequestLocalPlace(int q, int r, int rotation, HeartKind heart = HeartKind.None)
     {
         if (!IsLocalTurn)
         {
             return false;
         }
 
-        pending = new PendingMove(players[LocalPlayer], q, r, rotation, tileSeed: null);
+        pending = new PendingMove(players[LocalPlayer], q, r, rotation, tileSeed: null, heart);
         return true;
     }
 
@@ -470,9 +482,10 @@ public sealed class HostSession
             return;
         }
 
+        finalHeartPoints = hearts.Points(game.MatchingEdges);
         State = HostState.Over;
         pending = null;
-        Broadcast(new GameOverMessage(score, Tally, Math.Max(0L, ended)));
+        Broadcast(new GameOverMessage(score, Tally, Math.Max(0L, ended), finalHeartPoints));
         Ended = Math.Max(0L, ended);
         log("Game over.");
     }
@@ -537,6 +550,10 @@ public sealed class HostSession
             : (PlacementRecord?)null;
         if (placed.HasValue)
         {
+            // The game places the tile, the heart comes with the saved placement.
+            var carried = placed.Value.WithHeart(saved.Heart);
+            placed = hearts.TryTake(carried) ? carried : placed;
+
             // On the board now, whatever happens next: everyone gets it.
             PlacementsConfirmed++;
             placements.Add(placed.Value);
@@ -893,7 +910,7 @@ public sealed class HostSession
         }
 
         SendStart(seat);
-        transport.Send(peer, MessageCodec.Encode(new StartGameMessage(gameSeed, players.Count, gameSettings, catchUp: true)));
+        transport.Send(peer, MessageCodec.Encode(new StartGameMessage(gameSeed, players.Count, gameSettings, catchUp: true, hearts.Stock)));
         RecordEvent(new SeatChangedMessage(seat.Index, SeatStatus.CatchingUp, CurrentPlayer, seat.Name));
         log("Player " + Int(seat.Index) + " joined the running game and is catching up.");
     }
@@ -959,7 +976,7 @@ public sealed class HostSession
             return;
         }
 
-        pending = new PendingMove(player, request.Q, request.R, request.Rotation, request.TileSeed);
+        pending = new PendingMove(player, request.Q, request.R, request.Rotation, request.TileSeed, request.Heart);
     }
 
     /// <summary>Passes on where the player on turn holds the tile. Anything else (late, out of turn) is ignored: previews may cross a turn change.</summary>
@@ -970,8 +987,10 @@ public sealed class HostSession
             return;
         }
 
-        RemotePreview = new PlayerPreview(player.Index, preview.Visible, preview.Q, preview.R, preview.Rotation);
-        SendToSynced(new PreviewMessage(player.Index, preview.Visible, preview.Q, preview.R, preview.Rotation), except: player.Index);
+        // Nobody is shown a heart that cannot be placed.
+        var heart = hearts.Left.Has(preview.Heart) ? preview.Heart : HeartKind.None;
+        RemotePreview = new PlayerPreview(player.Index, preview.Visible, preview.Q, preview.R, preview.Rotation, heart);
+        SendToSynced(new PreviewMessage(player.Index, preview.Visible, preview.Q, preview.R, preview.Rotation, heart), except: player.Index);
     }
 
     /// <summary>Passes on where a player not on turn points. From the player on turn it is ignored (it may cross a turn change).</summary>
@@ -1012,7 +1031,7 @@ public sealed class HostSession
         }
 
         SendStart(player);
-        transport.Send(player.Peer, MessageCodec.Encode(new StartGameMessage(gameSeed, players.Count, gameSettings, catchUp: true)));
+        transport.Send(player.Peer, MessageCodec.Encode(new StartGameMessage(gameSeed, players.Count, gameSettings, catchUp: true, hearts.Stock)));
         RecordEvent(new SeatChangedMessage(player.Index, SeatStatus.CatchingUp, CurrentPlayer, player.Name));
     }
 
@@ -1025,12 +1044,18 @@ public sealed class HostSession
         {
             rejected = PlaceRejectReason.StaleTile;
         }
+        else if (move.Heart != HeartKind.None && (!hearts.Left.Has(move.Heart) || !game.CurrentTileTakesHeart))
+        {
+            rejected = PlaceRejectReason.HeartNotAllowed;
+        }
         else if (!game.TryPlace(move.Q, move.R, move.Rotation, out var placement))
         {
             rejected = PlaceRejectReason.InvalidPlacement;
         }
         else
         {
+            placement = placement.WithHeart(move.Heart);
+            hearts.TryTake(placement);
             PlacementsConfirmed++;
             placements.Add(placement);
             placers.Add(move.Player.Name);
@@ -1346,13 +1371,14 @@ public sealed class HostSession
 
     private sealed class PendingMove
     {
-        public PendingMove(Player player, int q, int r, int rotation, int? tileSeed)
+        public PendingMove(Player player, int q, int r, int rotation, int? tileSeed, HeartKind heart)
         {
             Player = player;
             Q = q;
             R = r;
             Rotation = rotation;
             TileSeed = tileSeed;
+            Heart = heart;
         }
 
         public Player Player { get; }
@@ -1364,6 +1390,8 @@ public sealed class HostSession
         public int Rotation { get; }
 
         public int? TileSeed { get; }
+
+        public HeartKind Heart { get; }
     }
 }
 

@@ -29,6 +29,10 @@ internal sealed class FaultInjectingAdapter : IGameAdapter
 
     public bool TryGetCurrentTile(out int tileSeed) => game.TryGetCurrentTile(out tileSeed);
 
+    public bool CurrentTileTakesHeart => game.CurrentTileTakesHeart;
+
+    public int MatchingEdges(int q, int r) => game.MatchingEdges(q, r);
+
     public bool TryPlace(int q, int r, int rotation, out PlacementRecord placement)
     {
         if (!game.TryPlace(q, r, rotation, out placement))

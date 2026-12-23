@@ -109,13 +109,13 @@ public class MembershipTests
     public void FilesFromBeforeRemovalsHaveEveryoneIn()
     {
         var group = Sample(moves: 2);
-        var body = GroupTitleTests.BodyOf(GroupCodec.EncodeFile(group));
+        var body = GroupTitleTests.Version9BodyOf(group);
         Assert.True(GroupCodec.TryDecodeFile(GroupTitleTests.OldFile(5, body), out var read));
         Assert.All(read!.Members, m => Assert.False(m.Removed));
         Assert.Equal(GroupCodec.EncodeFile(group), GroupCodec.EncodeFile(read));
 
-        // The same bytes as version 6 lack the states: refused.
-        Assert.False(GroupCodec.TryDecodeFile(GroupTitleTests.OldFile(GroupCodec.FileVersion, GroupTitleTests.WithoutMemberStates(body)), out _));
+        // The same bytes as the current version lack the states: refused.
+        Assert.False(GroupCodec.TryDecodeFile(GroupTitleTests.OldFile(GroupCodec.FileVersion, GroupTitleTests.WithoutMemberStates(GroupTitleTests.BodyOf(GroupCodec.EncodeFile(group)))), out _));
     }
 
     [Fact]

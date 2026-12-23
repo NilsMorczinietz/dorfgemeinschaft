@@ -89,8 +89,14 @@ public static class SettingsCatalog
     /// <summary>Ids of the Custom mode's rule levels: this plus the rule's number (101–116).</summary>
     public const int RuleIdBase = 100;
 
-    /// <summary>Ids from here on belong to features of the mod (201 is kept for the playing pieces of M14).</summary>
+    /// <summary>Ids from here on belong to features of the mod.</summary>
     public const int FeatureIdBase = 200;
+
+    /// <summary>
+    /// Whether the players have the hearts their group has unlocked (1, the default) or play without any (0). Fixed when a
+    /// game begins.
+    /// </summary>
+    public const int HeartsId = FeatureIdBase + 1;
 
     /// <summary>
     /// Whether the next tiles lie face down on the stack (1, the default) or are shown as in a game of one's own (0).
@@ -171,6 +177,7 @@ public static class SettingsCatalog
             list.Add(new SettingDefinition(RuleId(rule), MinRuleLevel, MaxRuleLevel, DefaultLevel(rule), mode => mode == SharedMode.Custom));
         }
 
+        list.Add(new SettingDefinition(HeartsId, 0, 1, 1, _ => true));
         list.Add(new SettingDefinition(HiddenStackId, 0, 1, 1, _ => true, isDisplayOnly: true));
 
         return list.OrderBy(d => d.Id).ToArray();

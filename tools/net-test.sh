@@ -26,8 +26,10 @@
 # its open game). UNLOCKS=next-game begins a new group game under the rule of games begun before
 # 0.3.0 (unlocks count from the group's next game on; default at-once); a continued game keeps the
 # rule it was begun with. MODE=classic|quick|hard|custom|custom:<12 levels 1-9> is how the host's new
-# game is played (default: as the group played last), with :202=0 behind it the stack is shown instead of
-# hidden; a continued game keeps its own.
+# game is played (default: as the group played last), with :201=0 behind it without hearts, with :202=0 the stack is
+# shown instead of hidden; a continued game keeps its own.
+# HEART_STEPS=50 sets the host's group at least that far on the path to its hearts (5, 15, 30: a red one each, 50: the
+# golden one); the bots then put hearts on some of their tiles.
 #
 # The instances are started directly (not through Steam), so they run without Steam, in the
 # sandbox, each on its own empty profile. They talk over TCP on 127.0.0.1 only. Each instance
@@ -49,8 +51,10 @@ group="${GROUP:-auto}"
 unlocks="${UNLOCKS:-at-once}"
 [[ "$unlocks" =~ ^(at-once|next-game)$ ]] || die "UNLOCKS must be at-once or next-game"
 mode="${MODE:-}"
-[[ -z "$mode" || "$mode" =~ ^(classic|quick|hard|custom|custom:[1-9]{12})(:202=0)?$ ]] \
-  || die "MODE must be classic, quick, hard, custom or custom:<12 levels 1-9>, with :202=0 for an open stack"
+[[ -z "$mode" || "$mode" =~ ^(classic|quick|hard|custom|custom:[1-9]{12})(:201=0)?(:202=0)?$ ]] \
+  || die "MODE must be classic, quick, hard, custom or custom:<12 levels 1-9>, with :201=0 for no hearts, :202=0 for an open stack"
+heart_steps="${HEART_STEPS:-}"
+[[ "$heart_steps" =~ ^[0-9]{0,5}$ ]] || die "HEART_STEPS must be a number up to 99999"
 if [ "$moves" -gt 0 ] && [ "$moves" -le "$fault_at" ] && [ "$scenario" != normal ]; then
   die "moves ($moves) must be larger than FAULT_AT ($fault_at)"
 fi
@@ -119,7 +123,7 @@ stop_instances() { local name; for name in "${!pid_of[@]}"; do kill_instance "$n
 
 result_of() { echo "$PLUGIN_DATA/net-result-$1.txt"; }
 field() { sed -n "s/^$2: //p" "$(result_of "$1")" | tr -d '\r'; }
-for name in "${names[@]}"; do rm -f "$(result_of "$name")" "$PLUGIN_DATA/net-result-$name.png" "$PLUGIN_DATA/net-result-$name-rules.png"; done
+for name in "${names[@]}"; do rm -f "$(result_of "$name")" "$PLUGIN_DATA/net-result-$name.png" "$PLUGIN_DATA/net-result-$name-rules.png" "$PLUGIN_DATA/net-result-$name-heart.png"; done
 
 # The sandbox profile of an instance appears as soon as its plugin has loaded.
 plugin_loaded() { [ -n "$(find "$PLUGIN_DATA/sandbox" -maxdepth 1 -name "run-*-$1" -newer "$started" 2>/dev/null)" ]; }
@@ -160,6 +164,7 @@ for name in "${names[@]}"; do
     # The host starts when everyone is there, or alone in the scenario late.
     options="'-dorf-net','host','-dorf-players','$([ "$scenario" = late ] && echo 1 || echo "$players")','-dorf-seed','$seed','-dorf-moves','$moves','-dorf-group','$group','-dorf-unlocks','$unlocks'"
     if [ -n "$mode" ]; then options+=",'-dorf-mode','$mode'"; fi
+    if [ -n "$heart_steps" ]; then options+=",'-dorf-heart-steps','$heart_steps'"; fi
     if [ "$scenario" = remove ]; then options+=",'-dorf-fault','remove@$fault_at'"; fi
   else
     options="'-dorf-net','client'"
@@ -230,6 +235,7 @@ same_group_as_host() {
   [ "$(field "$1" group)" = "$(field "$host_name" group)" ] && [ "$(field "$1" group-progress)" = "$(field "$host_name" group-progress)" ] \
     && [ "$(field "$1" group-title)" = "$(field "$host_name" group-title)" ] \
     && [ "$(field "$1" group-open-game)" = "$(field "$host_name" group-open-game)" ] && [ "$(field "$1" group)" != - ] \
+    && [ "$(field "$1" group-heart-steps)" = "$(field "$host_name" group-heart-steps)" ] \
     && [ "$(field "$1" group-history)" = "$(field "$host_name" group-history)" ] \
     && [ "$(field "$1" group-history-last)" = "$(field "$host_name" group-history-last)" ]
 }
@@ -240,8 +246,7 @@ same_settings_as_host() { [ "$(field "$1" game-settings)" = "$(field "$host_name
 settings_as_asked() {
   local shown; shown="$(field "$host_name" game-settings)"
   case "$mode" in
-    custom) [[ "$shown" =~ ^custom\ [1-9]{12}$ ]] ;;
-    custom:202=0) [[ "$shown" =~ ^custom\ [1-9]{12}\ 202=0$ ]] ;;
+    custom|custom:20*) [[ "$shown" =~ ^custom\ [1-9]{12}(.*)$ ]] && [ "custom${BASH_REMATCH[1]}" = "${mode//:/ }" ] ;;
     *) [ "$shown" = "${mode//:/ }" ] ;;
   esac
 }
@@ -258,6 +263,14 @@ same_unlocks_as_host() {
 
 # The statistics at the end: the host's count of tiles and points per player ("anna 6 120, ben 6 90").
 same_tally_as_host() { [ "$(field "$1" tally)" = "$(field "$host_name" tally)" ] && [ "$(field "$1" tally)" != - ]; }
+# The same hearts on the same tiles with the same worth, each with its wooden block on the board.
+same_hearts_as_host() {
+  local shown placed
+  shown="$(field "$1" hearts)"
+  [ -n "$shown" ] && [ "$shown" = "$(field "$host_name" hearts)" ] || return 1
+  placed="$( (grep -oE '(red|gold) at ' <<<"$shown" || true) | wc -l)"
+  [ "$(field "$1" heart-blocks)" = "$placed" ]
+}
 # Every placement counts for its player, so the tiles add up to the placements and the points to the
 # score; a continued game's saved part may have been placed by players the test does not know.
 tally_adds_up() {
@@ -297,6 +310,7 @@ case "$scenario" in
     for name in "${names[@]:1}"; do check "$name played in the host's mode" "same_settings_as_host $name"; done
     check "the statistics add up to the game" tally_adds_up
     for name in "${names[@]:1}"; do check "$name got the host's statistics" "same_tally_as_host $name"; done
+    for name in "${names[@]}"; do check "$name has the hearts of the game on the board" "same_hearts_as_host $name"; done
     if [ "$group" = founded ]; then
       check "the founded group kept its name" '[ "$(field "$host_name" group-title)" = "Wiesen & Wälder ‹b>" ]'
     fi
@@ -333,6 +347,7 @@ case "$scenario" in
     for name in "${names[@]:1}"; do check "$name has the host's board" "same_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name saved the host's group" "same_group_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name unlocked what the host unlocked" "same_unlocks_as_host $name"; done
+    for name in "${names[@]}"; do check "$name has the hearts of the game on the board" "same_hearts_as_host $name"; done
     ;;
   late)
     for name in "${names[@]}"; do check "$name finished the game" "ok $name"; done
@@ -342,6 +357,7 @@ case "$scenario" in
     for name in "${names[@]:1}"; do check "$name saved the host's save game, as a player of it" "same_group_as_host $name"; done
     check "everyone belongs to the save game" '[ "$(field "$host_name" group | sed "s/.*, //")" = "$players members" ]'
     check "the statistics add up to the game" tally_adds_up
+    for name in "${names[@]}"; do check "$name has the hearts of the game on the board" "same_hearts_as_host $name"; done
     ;;
   remove)
     check "the host finished the game" "ok $host_name"
@@ -370,6 +386,7 @@ case "$scenario" in
     for name in "${names[@]:1}"; do check "$name has the host's board" "same_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name saved the host's group" "same_group_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name unlocked what the host unlocked" "same_unlocks_as_host $name"; done
+    for name in "${names[@]}"; do check "$name has the hearts of the game on the board" "same_hearts_as_host $name"; done
     ;;
 esac
 

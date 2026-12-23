@@ -7,7 +7,7 @@ namespace Dorfgemeinschaft.Plugin.Ui;
 
 /// <summary>
 /// The mod's own images, embedded in the plugin assembly (made by tools/make-github-icon.py,
-/// tools/make-tab-icons.py and tools/make-rules-icon.py in the style of the game's menu icons). Loaded once; null if an image cannot be read.
+/// tools/make-tab-icons.py, tools/make-rules-icon.py and tools/make-heart-images.py in the style of the game's menu icons). Loaded once; null if an image cannot be read.
 /// </summary>
 internal static class ModSprites
 {
@@ -43,6 +43,15 @@ internal static class ModSprites
 
     /// <summary>Back of a face-down tile in shared games (tools/make-tile-back.py), a texture for the board.</summary>
     public const string TileBack = "tile-back";
+
+    /// <summary>The stock's icons: the wooden blocks of the hearts as pictures (tools/make-heart-images.py).</summary>
+    public const string HeartRed = "heart-red";
+
+    /// <summary>The golden heart's icon.</summary>
+    public const string HeartGold = "heart-gold";
+
+    /// <summary>The grain of the hearts' wood, gray: a texture for their blocks on the board, tinted there.</summary>
+    public const string HeartWood = "heart-wood";
 
     private static readonly Dictionary<string, Sprite?> Loaded = new Dictionary<string, Sprite?>(StringComparer.Ordinal);
 

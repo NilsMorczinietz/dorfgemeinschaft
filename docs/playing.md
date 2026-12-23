@@ -85,7 +85,9 @@ of their own while the table has room (or the seat of someone who left) and catc
 
 **Settings** holds what the host switches on or off for everyone at the table. **Hide the stack** (on at first): the
 next tiles lie face down; switched off, everyone sees them as in single player. It can be changed for a new game and
-before an open one is continued, not while a game runs. The save game remembers it.
+before an open one is continued, not while a game runs. The save game remembers it. **Hearts** (on at first): a new game
+begins with the hearts the save game has earned; an open game keeps those it began with. Below, the **heart path** shows
+how far the save game is, see [Hearts](#hearts).
 
 <p align="center">
   <img src="images/history.webp" alt="The save game's history: games with mode, date, points and tiles" width="85%">
@@ -125,6 +127,19 @@ Everyone needs the same version of Dorfromantik and of the mod; if something dif
   <img src="images/in-game.webp" alt="A shared game with four players" width="85%">
 </p>
 
+## Hearts
+
+Hearts are small wooden blocks, as in the board game. What a shared game has left is shown at the right edge, below the
+challenges: a number and the heart.
+
+- On your turn click a heart there, or press <kbd>H</kbd> (again for the next kind, then none). It hovers over the tile
+  in hand, for everyone; place the tile and it stays there for good. Once per turn, not on quest tiles or special tiles.
+- At the end of the game each heart brings 20 points for every edge of its tile that matches the neighbor there, up to
+  120; the golden heart 40, up to 240. So it pays to build around it. The score at the top right does not contain the hearts; the result does.
+- A save game earns its hearts on the **heart path** (settings tab): each finished game brings one step for every 1000
+  points. After 5, 15 and 30 steps you get a red heart, after 50 the golden one, from the next game on. Every game begins with
+  all of them.
+
 ## At the end
 
 When the landscape is finished, the multiplayer screen says how the game went: tiles placed and points together, and
@@ -155,6 +170,7 @@ The mod's settings live in `<game>\BepInEx\config\dorfgemeinschaft.cfg` (created
 | `[Multiplayer]` | `Enabled` | `false` | Always start in multiplayer mode, like the launch option |
 | `[Interface]` | `Language` | `Auto` | Language of the mod's texts: `Auto` (follows the game), `English` or `German` |
 | `[Interface]` | `PingKey` | `G` | Key that pings the spot under the mouse |
+| `[Interface]` | `HeartKey` | `H` | Key that puts a heart on the tile in hand |
 | `[Updates]` | `Check` | `true` | Look for a newer release on GitHub in multiplayer mode |
 
 The `[Debug]`, `[Sandbox]` and `[Autopilot]` sections are development tools; see the [developer guide](development.md).

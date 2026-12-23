@@ -1,4 +1,5 @@
 using System;
+using Dorfgemeinschaft.Hearts;
 
 namespace Dorfgemeinschaft.Recording;
 
@@ -10,7 +11,8 @@ public readonly struct PlacementRecord : IEquatable<PlacementRecord>
 {
     public PlacementRecord(
         int index, int q, int r, int rotation, int tileSeed,
-        bool isQuestTile, bool placedByPlayer, int score, int stackHeight, int generatedTiles, int questState)
+        bool isQuestTile, bool placedByPlayer, int score, int stackHeight, int generatedTiles, int questState,
+        HeartKind heart = HeartKind.None)
     {
         Index = index;
         Q = q;
@@ -23,6 +25,7 @@ public readonly struct PlacementRecord : IEquatable<PlacementRecord>
         StackHeight = stackHeight;
         GeneratedTiles = generatedTiles;
         QuestState = questState;
+        Heart = heart;
     }
 
     /// <summary>Running number of the placement within the session, starting at 0.</summary>
@@ -60,12 +63,22 @@ public readonly struct PlacementRecord : IEquatable<PlacementRecord>
     /// </summary>
     public int QuestState { get; }
 
+    /// <summary>
+    /// The heart the player put on the tile. The mod's own: the game knows nothing of it, so recordings of a game
+    /// (<see cref="RecordingFormat"/>) do not have it.
+    /// </summary>
+    public HeartKind Heart { get; }
+
+    /// <summary>The same placement carrying this heart.</summary>
+    public PlacementRecord WithHeart(HeartKind heart) =>
+        new PlacementRecord(Index, Q, R, Rotation, TileSeed, IsQuestTile, PlacedByPlayer, Score, StackHeight, GeneratedTiles, QuestState, heart);
+
     public bool Equals(PlacementRecord other) =>
         Index == other.Index && Q == other.Q && R == other.R && Rotation == other.Rotation
         && TileSeed == other.TileSeed && IsQuestTile == other.IsQuestTile
         && PlacedByPlayer == other.PlacedByPlayer && Score == other.Score
         && StackHeight == other.StackHeight && GeneratedTiles == other.GeneratedTiles
-        && QuestState == other.QuestState;
+        && QuestState == other.QuestState && Heart == other.Heart;
 
     public override bool Equals(object? obj) => obj is PlacementRecord other && Equals(other);
 

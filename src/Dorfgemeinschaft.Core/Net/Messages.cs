@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
 using Dorfgemeinschaft.Settings;
@@ -83,6 +84,9 @@ public enum PlaceRejectReason
     NotYourTurn = 1,
     StaleTile = 2,
     InvalidPlacement = 3,
+
+    /// <summary>No such heart is left, or the tile in hand takes none.</summary>
+    HeartNotAllowed = 4,
 }
 
 /// <summary>Base of everything that travels between host and clients.</summary>
@@ -143,12 +147,13 @@ public sealed class RejectMessage : NetMessage
 /// <summary>Host → all: start a new game with this tile generator seed.</summary>
 public sealed class StartGameMessage : NetMessage
 {
-    public StartGameMessage(int seed, int playerCount, GameSettings settings, bool catchUp = false)
+    public StartGameMessage(int seed, int playerCount, GameSettings settings, bool catchUp = false, HeartStock hearts = default)
     {
         Seed = seed;
         PlayerCount = playerCount;
         Settings = settings ?? throw new System.ArgumentNullException(nameof(settings));
         CatchUp = catchUp;
+        Hearts = hearts;
     }
 
     public override MessageType Type => MessageType.StartGame;
@@ -162,6 +167,9 @@ public sealed class StartGameMessage : NetMessage
 
     /// <summary>The game is already running: the record of what happened so far follows once the game is set up.</summary>
     public bool CatchUp { get; }
+
+    /// <summary>The hearts the game begins with, all of them (when catching up too: the record says which were placed).</summary>
+    public HeartStock Hearts { get; }
 }
 
 /// <summary>
@@ -218,12 +226,13 @@ public sealed class BeginMessage : NetMessage
 /// <summary>Client → host: I want to place the current tile here.</summary>
 public sealed class PlaceRequestMessage : NetMessage
 {
-    public PlaceRequestMessage(int q, int r, int rotation, int tileSeed)
+    public PlaceRequestMessage(int q, int r, int rotation, int tileSeed, HeartKind heart = HeartKind.None)
     {
         Q = q;
         R = r;
         Rotation = rotation;
         TileSeed = tileSeed;
+        Heart = heart;
     }
 
     public override MessageType Type => MessageType.PlaceRequest;
@@ -236,6 +245,9 @@ public sealed class PlaceRequestMessage : NetMessage
 
     /// <summary>The tile the client believes is current; guards against acting on an outdated state.</summary>
     public int TileSeed { get; }
+
+    /// <summary>The heart to put on the tile.</summary>
+    public HeartKind Heart { get; }
 }
 
 /// <summary>Host → all: this placement happened; apply it and check your state against the control values.</summary>
@@ -286,16 +298,21 @@ public sealed class GameOverMessage : NetMessage
     {
     }
 
-    public GameOverMessage(int score, IReadOnlyList<PlayerTally> tally, long ended = 0)
+    public GameOverMessage(int score, IReadOnlyList<PlayerTally> tally, long ended = 0, int heartPoints = 0)
     {
         Score = score;
         Tally = tally ?? throw new ArgumentNullException(nameof(tally));
         Ended = ended >= 0 ? ended : throw new ArgumentOutOfRangeException(nameof(ended));
+        HeartPoints = heartPoints >= 0 && heartPoints <= HeartValue.MaxTotal ? heartPoints : throw new ArgumentOutOfRangeException(nameof(heartPoints));
     }
 
     public override MessageType Type => MessageType.GameOver;
 
+    /// <summary>The game's own score, without the hearts.</summary>
     public int Score { get; }
+
+    /// <summary>What the hearts on the board brought, on top of <see cref="Score"/>.</summary>
+    public int HeartPoints { get; }
 
     /// <summary>Tiles and points per player, at most <see cref="GameTally.MaxEntries"/>.</summary>
     public IReadOnlyList<PlayerTally> Tally { get; }
@@ -369,13 +386,14 @@ public sealed class PlayerInfoMessage : NetMessage
 /// </summary>
 public sealed class PreviewMessage : NetMessage
 {
-    public PreviewMessage(int playerIndex, bool visible, int q, int r, int rotation)
+    public PreviewMessage(int playerIndex, bool visible, int q, int r, int rotation, HeartKind heart = HeartKind.None)
     {
         PlayerIndex = playerIndex;
         Visible = visible;
         Q = q;
         R = r;
         Rotation = rotation;
+        Heart = heart;
     }
 
     public override MessageType Type => MessageType.Preview;
@@ -391,6 +409,9 @@ public sealed class PreviewMessage : NetMessage
     public int R { get; }
 
     public int Rotation { get; }
+
+    /// <summary>The heart on the held tile.</summary>
+    public HeartKind Heart { get; }
 }
 
 /// <summary>

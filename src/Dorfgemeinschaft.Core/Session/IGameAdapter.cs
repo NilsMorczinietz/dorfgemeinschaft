@@ -32,4 +32,13 @@ public interface IGameAdapter
     /// placement together with the game's state right after it.
     /// </summary>
     bool TryPlace(int q, int r, int rotation, out PlacementRecord placement);
+
+    /// <summary>
+    /// Whether the waiting tile may carry a heart: plain landscape only, no quest tile and none of the game's special
+    /// tiles. The same in every player's game.
+    /// </summary>
+    bool CurrentTileTakesHeart { get; }
+
+    /// <summary>Edges of the placed tile on this cell that match the neighbor there now (0 to 6); 0 without a tile.</summary>
+    int MatchingEdges(int q, int r);
 }

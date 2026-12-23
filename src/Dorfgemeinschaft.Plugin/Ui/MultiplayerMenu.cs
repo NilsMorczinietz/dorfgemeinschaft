@@ -667,6 +667,9 @@ internal sealed partial class MultiplayerMenu : MonoBehaviour
                     selectables.Add(switchable);
                     first ??= switchable;
                     break;
+                case MenuHeartPath path:
+                    Templates.HeartTrack(parent, path);
+                    break;
                 case PanelButton[] buttons:
                     var buttonRow = templates!.ButtonRow(parent, buttons);
                     selectables.AddRange(buttonRow);

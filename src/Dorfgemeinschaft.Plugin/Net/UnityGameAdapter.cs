@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Plugin.Groups;
 using Dorfgemeinschaft.Plugin.Patches;
 using Dorfgemeinschaft.Plugin.Recording;
@@ -373,6 +374,42 @@ internal sealed class UnityGameAdapter : IGameAdapter
         }
 
         return true;
+    }
+
+    /// <summary>Plain landscape only: a quest tile has its marker, and the special tiles are pieces of their own.</summary>
+    public bool CurrentTileTakesHeart =>
+        gameReady && placer != null && placer.CurrentTile != null && placer.CurrentTile is not QuestTile && placer.CurrentTile is not SpecialTile;
+
+    public int MatchingEdges(int q, int r)
+    {
+        // As the game counts it for its score and shows it in the tile's tooltip.
+        var tile = PlacedTile(q, r);
+        return tile != null ? tile.FittingPlacedNeighbors.Count : 0;
+    }
+
+    /// <summary>The placed tile on a cell; the held tile, which the game keeps in the same grid, is none.</summary>
+    public Tile? PlacedTile(int q, int r)
+    {
+        if (!gameReady || placer == null || placer.world == null)
+        {
+            return null;
+        }
+
+        var tile = placer.world.GetTile(new Vector2Int(q, r));
+        return tile != null && tile != placer.CurrentTile ? tile : null;
+    }
+
+    /// <summary>The tile in hand while it is shown over a free spot.</summary>
+    public Tile? HeldTile => TryGetLocalPreview(out _, out _, out _) ? placer!.CurrentTile : null;
+
+    /// <summary>The tile in hand as it lies over the stack: the game shows a copy of it there.</summary>
+    public Tile? TopOfStack
+    {
+        get
+        {
+            var top = gameReady && tileStack != null ? tileStack.GetStackedTile(0) : null;
+            return top != null && top.State == TileState.topStackPreview ? top : null;
+        }
     }
 
     /// <summary>

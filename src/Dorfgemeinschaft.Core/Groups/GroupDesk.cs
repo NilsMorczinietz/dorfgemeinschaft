@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
 using Dorfgemeinschaft.Settings;
@@ -147,7 +148,8 @@ public sealed class GroupDesk
     /// keeps the rule it was begun with.
     /// </param>
     /// <param name="newSettings">How a new game is played (null: Classic); a continued game keeps its own and only takes over how it is shown.</param>
-    public GroupGameStart BeginAsHost(int newSeed, IReadOnlyList<GroupMember> players, long now, UnlockTiming newGames = UnlockTiming.AtOnce, GameSettings? newSettings = null)
+    /// <param name="heartSteps">Test runs only: the group is at least this far on the path to its hearts.</param>
+    public GroupGameStart BeginAsHost(int newSeed, IReadOnlyList<GroupMember> players, long now, UnlockTiming newGames = UnlockTiming.AtOnce, GameSettings? newSettings = null, int heartSteps = 0)
     {
         if (!UnlockTimings.IsDefined(newGames))
         {
@@ -161,14 +163,14 @@ public sealed class GroupDesk
 
         // A new group is this player's; one saved before hosts were noted becomes theirs now.
         var group = (Selected ?? Group.New(Guid.NewGuid(), now, GroupProgress.Empty)).HostedBy(ownKey)
-            .WithMembers(players ?? throw new ArgumentNullException(nameof(players)));
+            .WithMembers(players ?? throw new ArgumentNullException(nameof(players))).WithHeartSteps(heartSteps);
         GroupGameStart begun;
         if (Plan == GroupPlan.Continue)
         {
             var open = group.Open!;
             group = group.StartGame(open.Id, open.Seed, open.StartProgress, now, open.Unlocks, newSettings);
             open = group.Open!;
-            begun = new GroupGameStart(new GroupStart(group.Summary(), open.Id, open.StartProgress, open.Moves.Count, open.Unlocks), open.Seed, open.Moves, open.Placers, open.Settings);
+            begun = new GroupGameStart(new GroupStart(group.Summary(), open.Id, open.StartProgress, open.Moves.Count, open.Unlocks), open.Seed, open.Moves, open.Placers, open.Settings, open.Hearts);
         }
         else
         {
@@ -176,7 +178,7 @@ public sealed class GroupDesk
             var startProgress = group.Progress;
             var settings = newSettings ?? GameSettings.Classic;
             group = group.StartGame(gameId, newSeed, startProgress, now, newGames, settings);
-            begun = new GroupGameStart(new GroupStart(group.Summary(), gameId, startProgress, 0, newGames), newSeed, Array.Empty<PlacementRecord>(), null, settings);
+            begun = new GroupGameStart(new GroupStart(group.Summary(), gameId, startProgress, 0, newGames), newSeed, Array.Empty<PlacementRecord>(), null, settings, group.Open!.Hearts);
         }
 
         Put(group);
@@ -203,8 +205,9 @@ public sealed class GroupDesk
     /// </summary>
     /// <param name="hostKey">The key of the table's host, as the connection knows it (null: unknown).</param>
     /// <param name="settings">How the game is played, from the host's start (null: Classic).</param>
+    /// <param name="hearts">The hearts the game begins with, from the host's start.</param>
     /// <returns>False when the copy does not follow this table (the game is played, but nothing of it is saved).</returns>
-    public bool BeginAsGuest(GroupStart start, string? hostKey, int seed, long now, GameSettings? settings = null)
+    public bool BeginAsGuest(GroupStart start, string? hostKey, int seed, long now, GameSettings? settings = null, HeartStock hearts = default)
     {
         if (start == null)
         {
@@ -221,7 +224,8 @@ public sealed class GroupDesk
         var group = known != null ? known.TakeOver(start.Group) : start.Group;
 
         // The host's summary names the open game without its placements; this copy records its own.
-        if (group.Open != null && !group.Open.HasMoves)
+        // So does a copy of the game with other hearts than the host says: it is recorded anew.
+        if (group.Open != null && (!group.Open.HasMoves || (group.Open.Id == start.GameId && group.Open.Hearts != hearts)))
         {
             group = group.DiscardOpenGame();
         }
@@ -229,7 +233,7 @@ public sealed class GroupDesk
         // The host's rule counts, for the own copy too: its placements are played under it. So does the host's moment of
         // the game's beginning (in its summary), so that every copy of the history records the game alike.
         var started = start.Group.Open is { } hosts && hosts.Id == start.GameId ? hosts.Started : (long?)null;
-        Put(group.StartGame(start.GameId, seed, start.StartProgress, now, start.Unlocks, settings, started));
+        Put(group.StartGame(start.GameId, seed, start.StartProgress, now, start.Unlocks, settings, started, hearts));
         currentId = group.Id;
         return true;
     }
@@ -302,11 +306,12 @@ public sealed class GroupDesk
 
     /// <summary>The landscape is complete: the game is closed and goes into the history, what it unlocked stays.</summary>
     /// <param name="players">Tiles and points per player as the host counted them (null: from the saved placements).</param>
-    public void Finished(int score, GroupProgress reached, long now, IReadOnlyList<PlayerTally>? players = null)
+    /// <param name="heartPoints">What the hearts brought on top of <paramref name="score"/>, as the host counted.</param>
+    public void Finished(int score, GroupProgress reached, long now, IReadOnlyList<PlayerTally>? players = null, int heartPoints = 0)
     {
         if (Current is { Open: not null } group)
         {
-            Put(group.FinishGame(score, reached, now, players));
+            Put(group.FinishGame(score, reached, now, players, heartPoints));
         }
     }
 
@@ -343,13 +348,14 @@ public sealed class GroupDesk
 /// <summary>How the host starts a group game: what everyone is told, the seed, and the placements to place again.</summary>
 public sealed class GroupGameStart
 {
-    public GroupGameStart(GroupStart start, int seed, IReadOnlyList<PlacementRecord> restore, IReadOnlyList<string>? restorePlacers = null, GameSettings? settings = null)
+    public GroupGameStart(GroupStart start, int seed, IReadOnlyList<PlacementRecord> restore, IReadOnlyList<string>? restorePlacers = null, GameSettings? settings = null, HeartStock hearts = default)
     {
         Start = start ?? throw new ArgumentNullException(nameof(start));
         Seed = seed;
         Settings = settings ?? GameSettings.Classic;
         Restore = restore ?? throw new ArgumentNullException(nameof(restore));
         RestorePlacers = restorePlacers ?? Array.Empty<string>();
+        Hearts = hearts;
     }
 
     public GroupStart Start { get; }
@@ -358,6 +364,9 @@ public sealed class GroupGameStart
 
     /// <summary>How the game is played: the new game's settings, or those a continued game was begun with.</summary>
     public GameSettings Settings { get; }
+
+    /// <summary>The hearts the game begins (or began) with.</summary>
+    public HeartStock Hearts { get; }
 
     public IReadOnlyList<PlacementRecord> Restore { get; }
 

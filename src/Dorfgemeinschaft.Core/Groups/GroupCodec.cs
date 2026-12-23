@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
@@ -94,11 +95,12 @@ public static class GroupCodec
     /// Version 2 added the group's title, version 3 who placed each placement of the open game,
     /// version 4 when the open game's unlocks take effect, version 5 the open game's settings and
     /// the group's history, version 6 which members a host removed, version 7 when the group was last
-    /// renamed, version 8 the group's host, version 9 the setting for the hidden stack; older files are still read (no title,
+    /// renamed, version 8 the group's host, version 9 the setting for the hidden stack,
+    /// version 10 the hearts (their setting, the group's steps, the open game's, the history's points); older files are still read (no title,
     /// nobody known, unlocks from the next game on as they were played, Classic, no history, nobody removed, the founder's
-    /// name, no host noted yet, the stack hidden).
+    /// name, no host noted yet, the stack hidden, steps from the history's points, an open game without hearts).
     /// </summary>
-    public const int FileVersion = 9;
+    public const int FileVersion = 10;
 
     /// <summary>Stands for "who placed it is not known" in the placer index of a placement.</summary>
     private const byte UnknownPlacer = byte.MaxValue;
@@ -146,7 +148,7 @@ public static class GroupCodec
         }
 
         return TryDecode(body, reader => ReadGroup(reader, withMoves: true, withTitle: version >= 2, withPlacers: version >= 3, withUnlocks: version >= 4, withHistory: version >= 5,
-            withMemberStates: version >= 6, withTitleChanged: version >= 7, withHost: version >= 8, withAllSettings: version == FileVersion), out group);
+            withMemberStates: version >= 6, withTitleChanged: version >= 7, withHost: version >= 8, withAllSettings: version == FileVersion, withHearts: version >= 10), out group);
     }
 
     public static byte[] EncodeOffer(GroupOffer offer) => Document(w =>
@@ -525,7 +527,90 @@ public static class GroupCodec
 
         w.WriteInt64(group.TitleChanged);
         w.WriteString(group.Host);
+        WriteHearts(w, group, withMoves);
     }
+
+    /// <summary>
+    /// The last section of a group, all about hearts: its steps, for the open game the stock it began with and which
+    /// placements carry one (few, so by number), and what they brought in each game of the history.
+    /// </summary>
+    private static void WriteHearts(PacketWriter w, Group group, bool withMoves)
+    {
+        w.WriteInt32(group.HeartSteps);
+        if (group.Open is { } open)
+        {
+            w.WriteByte((byte)open.Hearts.Red);
+            w.WriteByte((byte)open.Hearts.Gold);
+            var carried = Enumerable.Range(0, withMoves ? open.Moves.Count : 0).Where(i => open.Moves[i].Heart != HeartKind.None).ToList();
+            w.WriteByte((byte)carried.Count);
+            foreach (var i in carried)
+            {
+                w.WriteInt32(i);
+                w.WriteByte((byte)open.Moves[i].Heart);
+            }
+        }
+
+        foreach (var record in group.History)
+        {
+            w.WriteInt32(record.HeartPoints);
+        }
+    }
+
+    /// <summary>Reads what <see cref="WriteHearts"/> wrote into the open game and the history read before; false for anything out of range.</summary>
+    private static bool TryReadHearts(PacketReader r, bool withMoves, ref OpenGame? open, List<GameRecord> history, out int steps)
+    {
+        if (!r.TryReadInt32(out steps) || steps < 0)
+        {
+            return false;
+        }
+
+        if (open != null)
+        {
+            if (!r.TryReadByte(out var red) || !r.TryReadByte(out var gold) || !HeartStock.IsValid(red, gold)
+                || !r.TryReadByte(out var count) || count > red + gold || (count > 0 && !withMoves))
+            {
+                return false;
+            }
+
+            var moves = open.Moves.ToArray();
+            var last = -1;
+            for (var i = 0; i < count; i++)
+            {
+                if (!r.TryReadInt32(out var at) || at <= last || at >= moves.Length
+                    || !r.TryReadByte(out var kind) || kind == (byte)HeartKind.None || !HeartValue.IsDefined((HeartKind)kind))
+                {
+                    return false;
+                }
+
+                last = at;
+                moves[at] = moves[at].WithHeart((HeartKind)kind);
+            }
+
+            // The model refuses placements with more hearts of a kind than the stock had.
+            open = open.WithHearts(new HeartStock(red, gold), moves);
+        }
+
+        for (var i = 0; i < history.Count; i++)
+        {
+            if (!r.TryReadInt32(out var points) || points < 0 || points > HeartValue.MaxTotal)
+            {
+                return false;
+            }
+
+            history[i] = history[i].WithHeartPoints(points);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The steps of a group saved before there were hearts: its finished games count like later ones, as far as the
+    /// history still knows them, and its best game at least.
+    /// </summary>
+    private static int StepsSoFar(IEnumerable<GameRecord> history, int bestScore) =>
+        Math.Max(
+            history.Where(r => r.Ending == GameEnding.Finished).Aggregate(0, (steps, r) => HeartPath.Advance(steps, r.Score)),
+            HeartPath.StepsFor(bestScore));
 
     private static void WriteRecord(PacketWriter w, GameRecord record)
     {
@@ -585,8 +670,9 @@ public static class GroupCodec
     /// <param name="withTitleChanged">False only for group files before version 7: the founder's name.</param>
     /// <param name="withHost">False only for group files before version 8: no host noted yet.</param>
     /// <param name="withAllSettings">False only for older group files: features of the mod they do not know are at their default.</param>
+    /// <param name="withHearts">False only for group files before version 10: <see cref="StepsSoFar"/>.</param>
     private static Group? ReadGroup(PacketReader r, bool withMoves, bool withTitle = true, bool withPlacers = true, bool withUnlocks = true, bool withHistory = true,
-        bool withMemberStates = true, bool withTitleChanged = true, bool withHost = true, bool withAllSettings = true)
+        bool withMemberStates = true, bool withTitleChanged = true, bool withHost = true, bool withAllSettings = true, bool withHearts = true)
     {
         if (!TryReadGuid(r, out var id) || !r.TryReadInt64(out var created) || !r.TryReadInt64(out var lastPlayed)
             || ReadMembers(r, withMemberStates) is not { } members || ReadProgress(r) is not { } progress || !r.TryReadBool(out var hasOpen))
@@ -722,6 +808,12 @@ public static class GroupCodec
             return null;
         }
 
-        return new Group(id, created, lastPlayed, members, progress, open, closed, finished, best, title, history, titleChanged, host);
+        var heartSteps = 0;
+        if (withHearts ? !TryReadHearts(r, withMoves, ref open, history, out heartSteps) : (heartSteps = StepsSoFar(history, best)) < 0)
+        {
+            return null;
+        }
+
+        return new Group(id, created, lastPlayed, members, progress, open, closed, finished, best, title, history, titleChanged, host, heartSteps);
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
 using Dorfgemeinschaft.Settings;
@@ -23,11 +24,12 @@ public enum GameEnding
 /// </summary>
 public sealed class GameRecord
 {
-    public GameRecord(Guid id, long started, long ended, GameSettings settings, GameEnding ending, int score, int tiles, int unlocked, IReadOnlyList<PlayerTally>? players)
+    public GameRecord(Guid id, long started, long ended, GameSettings settings, GameEnding ending, int score, int tiles, int unlocked, IReadOnlyList<PlayerTally>? players, int heartPoints = 0)
     {
         var list = players?.ToArray() ?? Array.Empty<PlayerTally>();
         if (id == Guid.Empty || started < 0 || ended < 0 || score < 0 || tiles < 0 || tiles > OpenGame.MaxMoves
             || unlocked < 0 || unlocked > GroupProgress.MaxRewards || (ending != GameEnding.Finished && ending != GameEnding.Abandoned)
+            || heartPoints < 0 || heartPoints > HeartValue.MaxTotal
             || list.Length > GameTally.MaxEntries
             || list.Any(p => p.Name == null || p.Name.Length == 0 || PlayerName.Clean(p.Name) != p.Name || p.Tiles > OpenGame.MaxMoves)
             || list.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != list.Length)
@@ -44,6 +46,7 @@ public sealed class GameRecord
         Tiles = tiles;
         Unlocked = unlocked;
         Players = list;
+        HeartPoints = heartPoints;
     }
 
     /// <summary>The game's id, as in <see cref="OpenGame.Id"/>: each game has one record.</summary>
@@ -59,7 +62,18 @@ public sealed class GameRecord
 
     public GameEnding Ending { get; }
 
+    /// <summary>The game's own score, without the hearts.</summary>
     public int Score { get; }
+
+    /// <summary>What the hearts on the board brought at the end; 0 for a game that was not finished.</summary>
+    public int HeartPoints { get; }
+
+    /// <summary>The game's result: its score and the hearts.</summary>
+    public int Total => (int)Math.Min(int.MaxValue, (long)Score + HeartPoints);
+
+    /// <summary>The same record with these points for its hearts.</summary>
+    internal GameRecord WithHeartPoints(int heartPoints) =>
+        heartPoints == HeartPoints ? this : new GameRecord(Id, Started, Ended, Settings, Ending, Score, Tiles, Unlocked, Players, heartPoints);
 
     /// <summary>Tiles placed in the game.</summary>
     public int Tiles { get; }
@@ -103,7 +117,7 @@ public sealed class GameRecord
         }
 
         if ((c = a.Tiles.CompareTo(b.Tiles)) != 0 || (c = a.Ended.CompareTo(b.Ended)) != 0 || (c = a.Players.Count.CompareTo(b.Players.Count)) != 0
-            || (c = a.Score.CompareTo(b.Score)) != 0 || (c = a.Unlocked.CompareTo(b.Unlocked)) != 0 || (c = b.Started.CompareTo(a.Started)) != 0)
+            || (c = a.Score.CompareTo(b.Score)) != 0 || (c = a.HeartPoints.CompareTo(b.HeartPoints)) != 0 || (c = a.Unlocked.CompareTo(b.Unlocked)) != 0 || (c = b.Started.CompareTo(a.Started)) != 0)
         {
             return c;
         }
@@ -188,6 +202,7 @@ public static class GameHistory
 
             hash.Add((int)record.Ending);
             hash.Add(record.Score);
+            hash.Add(record.HeartPoints);
             hash.Add(record.Tiles);
             hash.Add(record.Unlocked);
             foreach (var player in record.Players)
@@ -220,11 +235,11 @@ public static class GameHistory
     /// <summary>How many pages <paramref name="games"/> fill (at least one, also when there are none).</summary>
     public static int PageCount(int games, int perPage) => Math.Max(1, (Math.Max(0, games) + perPage - 1) / Math.Max(1, perPage));
 
-    /// <summary>The average score of the finished games in the history, rounded; 0 without any.</summary>
+    /// <summary>The average result (<see cref="GameRecord.Total"/>) of the finished games in the history, rounded; 0 without any.</summary>
     public static int AverageScore(IReadOnlyList<GameRecord> history)
     {
         var finished = (history ?? throw new ArgumentNullException(nameof(history))).Where(r => r.Ending == GameEnding.Finished).ToList();
-        return finished.Count == 0 ? 0 : (int)Math.Round(finished.Average(r => (double)r.Score), MidpointRounding.AwayFromZero);
+        return finished.Count == 0 ? 0 : (int)Math.Round(finished.Average(r => (double)r.Total), MidpointRounding.AwayFromZero);
     }
 
     /// <summary>A history as stored: each id once, by end, at most <see cref="MaxGames"/> (the newest).</summary>

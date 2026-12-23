@@ -107,6 +107,12 @@ public sealed class LaunchOptions
     /// </summary>
     public GameSettings Settings { get; private set; } = GameSettings.Classic;
 
+    /// <summary>
+    /// Host, test runs only (with <c>-dorf-bot</c>): the group is at least this many steps along the path to its hearts,
+    /// so that a new group has some to play with.
+    /// </summary>
+    public int HeartSteps { get; private set; }
+
     /// <summary>Distinguishes the instances of one machine in file names. Lower-case letters, digits and '-'.</summary>
     public string Name { get; private set; } = string.Empty;
 
@@ -236,6 +242,8 @@ public sealed class LaunchOptions
 
                 Settings = settings;
                 return null;
+            case "-dorf-heart-steps":
+                return Number(key, value, 0, 100_000, v => HeartSteps = v);
             case "-dorf-name":
                 Name = value;
                 return IsValidName(value) ? null : "-dorf-name must be 1 to 16 characters of a-z, 0-9 and '-'";
@@ -302,6 +310,11 @@ public sealed class LaunchOptions
             return "-dorf-mode is only for unattended runs with -dorf-bot";
         }
 
+        if (seen.Contains("-dorf-heart-steps") && !Bot)
+        {
+            return "-dorf-heart-steps is only for unattended runs with -dorf-bot";
+        }
+
         if (Fault == InjectedFault.Desync && Role != NetRole.Client)
         {
             return "-dorf-fault desync is only valid for a client";
@@ -314,7 +327,7 @@ public sealed class LaunchOptions
 
         if (Role == NetRole.Client)
         {
-            foreach (var hostOnly in new[] { "-dorf-players", "-dorf-seed", "-dorf-moves", "-dorf-group", "-dorf-unlocks", "-dorf-mode" })
+            foreach (var hostOnly in new[] { "-dorf-players", "-dorf-seed", "-dorf-moves", "-dorf-group", "-dorf-unlocks", "-dorf-mode", "-dorf-heart-steps" })
             {
                 if (seen.Contains(hostOnly))
                 {

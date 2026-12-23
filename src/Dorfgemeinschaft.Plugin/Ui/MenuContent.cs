@@ -207,6 +207,14 @@ internal sealed class MenuToggle
     public Action<bool>? Change { get; }
 }
 
+/// <summary>How far a save game is on the path to its hearts: a track with the hearts at their steps.</summary>
+internal sealed class MenuHeartPath
+{
+    public MenuHeartPath(int steps) => Steps = steps;
+
+    public int Steps { get; }
+}
+
 /// <summary>A row like a player's seat, for a game in the group's history: icon, a line on each side, a click for its details.</summary>
 internal sealed class MenuRow
 {
@@ -275,6 +283,9 @@ internal sealed class MenuContent
     /// <summary>A setting to switch on or off.</summary>
     public void Toggle(MenuToggle toggle) => items.Add(toggle);
 
+    /// <summary>The path to the hearts.</summary>
+    public void HeartPath(MenuHeartPath path) => items.Add(path);
+
     /// <summary>Everything visible, as text: equal signatures need no redraw.</summary>
     public string Signature()
     {
@@ -335,6 +346,9 @@ internal sealed class MenuContent
                     break;
                 case MenuToggle toggle:
                     text.Append("O|").Append(toggle.Text).Append(toggle.On ? "*" : ".").Append(toggle.Change != null ? "+" : "-");
+                    break;
+                case MenuHeartPath path:
+                    text.Append("P|").Append(path.Steps.ToString(CultureInfo.InvariantCulture));
                     break;
                 case PanelButton[] buttons:
                     text.Append('B');

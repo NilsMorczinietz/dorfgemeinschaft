@@ -68,8 +68,7 @@ public class UnlockTimingTests
     public void AGameFromAFileBeforeVersion4IsContinuedUnderTheOldRule()
     {
         var group = Sample(moves: 3);
-        var file = GroupCodec.EncodeFile(group);
-        var body = GroupTitleTests.BodyOf(file);
+        var body = GroupTitleTests.Version9BodyOf(group);
         var rule = UnlockRuleAt(group);
         var version4 = GameSettingsTests.AsVersion4(group);
         var withoutRule = version4.Take(rule).Concat(version4.Skip(rule + 1)).ToArray();
@@ -90,7 +89,7 @@ public class UnlockTimingTests
         // A group without an open game has nothing to keep.
         var finished = group.FinishGame(500, Progress(), 1_400);
         var closed = new Group(finished.Id, finished.Created, finished.LastPlayed, finished.Members, finished.Progress, null, finished.Closed, finished.GamesFinished, finished.BestScore);
-        var closedBody = GroupTitleTests.BodyOf(GroupCodec.EncodeFile(closed));
+        var closedBody = GroupTitleTests.Version9BodyOf(closed);
         var closedVersion3 = closedBody.Take(closedBody.Length - 1).ToArray(); // without the (empty) history of version 5
         Assert.True(GroupCodec.TryDecodeFile(GroupTitleTests.OldFile(3, closedVersion3), out var noGame));
         Assert.Null(noGame!.Open);

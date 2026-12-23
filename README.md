@@ -37,6 +37,8 @@
   game to game, and its unfinished game, which can be continued another evening, also with someone missing or someone
   new. What a game unlocks takes effect at once, as in a game of your own. At the end, everyone sees what each player
   added.
+- **Wooden hearts, as in the board game.** The players of a save game earn small heart blocks with the games they finish.
+  On your turn put one on your tile; the better the landscape fits around it, the more it brings at the end.
 - **Every mode, a history.** The host picks Classic, Quick, Hard or a custom mode with the game's own twelve
   rule sliders; everyone sees the choice at the table. Each save game keeps a history of its games: date, mode, rules,
   points and each player's share, with the best and the average score.

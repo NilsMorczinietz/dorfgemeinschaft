@@ -57,6 +57,7 @@ and game settings). Never start a test while you play.
 `UI_LANGUAGE=German` (or `English`) in front of a test shows the mod's texts in that language;
 `NAMES="anna ben" tools/net-test.sh …` plays with these instance names and `WINDOW=1920x1200` sets the size of the
 test windows. `MODE=classic|quick|hard|custom|custom:<12 levels 1-9>` sets the mode the host chooses for a new game;
+`:201=0` behind it switches the hearts off, and `HEART_STEPS=50` gives the host's group all hearts and the bots place them;
 the test then also checks that every instance ran with these settings and keeps the same group history. Screenshots of every instance land in `BepInEx/Dorfgemeinschaft/net-result-<name>.png`. Every test puts
 the game's own window settings (size, full screen) back afterwards.
 

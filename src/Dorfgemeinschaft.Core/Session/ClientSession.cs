@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Protocol;
 using Dorfgemeinschaft.Recording;
@@ -65,6 +66,7 @@ public sealed class ClientSession
     private readonly HashSet<Guid> copiesSent = new HashSet<Guid>();
     private readonly List<PlacementRecord> placements = new List<PlacementRecord>();
     private readonly List<string> placers = new List<string>();
+    private readonly HeartTable hearts = new HeartTable();
     private GroupStart? pendingStart;
     private readonly string? hostKey;
     private double partTokens = PartsPerSecond;
@@ -205,6 +207,14 @@ public sealed class ClientSession
     /// </summary>
     public IReadOnlyList<string> Placers => placers;
 
+    /// <summary>The hearts of the current game: the stock it began with, what is left, where the others lie.</summary>
+    public HeartTable Hearts => hearts;
+
+    /// <summary>What the hearts on the board are worth now; after the end what they brought, as the host counted.</summary>
+    public int HeartPoints => gameOverReceived ? finalHeartPoints : hearts.Points(game.MatchingEdges);
+
+    private int finalHeartPoints;
+
     /// <summary>Tiles and points per player as the host counted them, once the game is over; empty before.</summary>
     public IReadOnlyList<PlayerTally> FinalTally { get; private set; } = Array.Empty<PlayerTally>();
 
@@ -221,14 +231,14 @@ public sealed class ClientSession
     /// Shows the others where this player holds the tile during its turn. Returns false when it is
     /// not this player's turn. Call on change only; the caller limits how often.
     /// </summary>
-    public bool ShowLocalPreview(bool visible, int q, int r, int rotation)
+    public bool ShowLocalPreview(bool visible, int q, int r, int rotation, HeartKind heart = HeartKind.None)
     {
         if (!IsLocalTurn)
         {
             return false;
         }
 
-        Send(new PreviewMessage(PlayerIndex, visible, q, r, rotation));
+        Send(new PreviewMessage(PlayerIndex, visible, q, r, rotation, heart));
         return true;
     }
 
@@ -261,7 +271,7 @@ public sealed class ClientSession
     }
 
     /// <summary>Asks the host to place the current tile. Returns false if it is not this player's turn.</summary>
-    public bool RequestLocalPlace(int q, int r, int rotation)
+    public bool RequestLocalPlace(int q, int r, int rotation, HeartKind heart = HeartKind.None)
     {
         if (!IsLocalTurn || !game.TryGetCurrentTile(out var tileSeed))
         {
@@ -270,7 +280,7 @@ public sealed class ClientSession
 
         awaitingAnswer = true;
         LastPlaceRejection = null;
-        Send(new PlaceRequestMessage(q, r, rotation, tileSeed));
+        Send(new PlaceRequestMessage(q, r, rotation, tileSeed, heart));
         return true;
     }
 
@@ -492,7 +502,7 @@ public sealed class ClientSession
                 // Only the player on turn, and only once this game has caught up with the board.
                 if (pendingEvents.Count == 0 && preview.PlayerIndex == CurrentPlayer && preview.PlayerIndex != PlayerIndex)
                 {
-                    RemotePreview = new PlayerPreview(preview.PlayerIndex, preview.Visible, preview.Q, preview.R, preview.Rotation);
+                    RemotePreview = new PlayerPreview(preview.PlayerIndex, preview.Visible, preview.Q, preview.R, preview.Rotation, preview.Heart);
                 }
 
                 break;
@@ -550,6 +560,7 @@ public sealed class ClientSession
                 gameOverReceived = true;
                 FinalTally = over.Tally;
                 FinalEnded = over.Ended;
+                finalHeartPoints = over.HeartPoints;
                 break;
             default:
                 Abort("The host sent an unexpected " + message!.Type + ".");
@@ -576,6 +587,7 @@ public sealed class ClientSession
         recordedEventsToApply = 0;
         placements.Clear();
         placers.Clear();
+        hearts.Begin(start.Hearts);
         Start = pendingStart;
         pendingStart = null;
         Settings = start.Settings;
@@ -601,7 +613,7 @@ public sealed class ClientSession
         var expected = message.Placement;
         var same = tileSeed == expected.TileSeed
             && game.TryPlace(expected.Q, expected.R, expected.Rotation, out var actual)
-            && actual == expected;
+            && actual.WithHeart(expected.Heart) == expected;
         if (!same)
         {
             // Playing on would build a different landscape; the host sends the game again.
@@ -612,6 +624,13 @@ public sealed class ClientSession
             awaitingAnswer = false;
             Send(new DesyncMessage(expected.Index));
             log("Local game differs from the host's after placement " + Int(expected.Index) + "; asking for the game again.");
+            return;
+        }
+
+        if (!hearts.TryTake(expected))
+        {
+            // Not drift, which building the game again would mend: the host keeps no count of its hearts.
+            Abort("The host placed a heart that was not in the stock.");
             return;
         }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
 using Dorfgemeinschaft.Settings;
@@ -59,6 +60,7 @@ public static class MessageCodec
                 w.WriteInt32(m.Q);
                 w.WriteInt32(m.R);
                 w.WriteByte((byte)m.Rotation);
+                w.WriteByte((byte)m.Heart);
                 break;
             case PointerMessage m:
                 w.WriteByte((byte)m.PlayerIndex);
@@ -80,6 +82,8 @@ public static class MessageCodec
                 w.WriteByte((byte)m.PlayerCount);
                 w.WriteBool(m.CatchUp);
                 m.Settings.Write(w);
+                w.WriteByte((byte)m.Hearts.Red);
+                w.WriteByte((byte)m.Hearts.Gold);
                 break;
             case LobbySettingsMessage m:
                 m.Settings.Write(w);
@@ -98,6 +102,7 @@ public static class MessageCodec
                 w.WriteInt32(m.R);
                 w.WriteByte((byte)m.Rotation);
                 w.WriteInt32(m.TileSeed);
+                w.WriteByte((byte)m.Heart);
                 break;
             case PlaceConfirmedMessage m:
                 w.WriteByte((byte)m.PlayerIndex);
@@ -113,6 +118,7 @@ public static class MessageCodec
                 w.WriteInt32(m.Placement.StackHeight);
                 w.WriteInt32(m.Placement.GeneratedTiles);
                 w.WriteInt32(m.Placement.QuestState);
+                w.WriteByte((byte)m.Placement.Heart);
                 break;
             case PlaceRejectedMessage m:
                 w.WriteByte((byte)m.Reason);
@@ -131,6 +137,7 @@ public static class MessageCodec
                 }
 
                 w.WriteInt64(m.Ended);
+                w.WriteInt32(m.HeartPoints);
 
                 break;
             case SeatChangedMessage m:
@@ -180,7 +187,8 @@ public static class MessageCodec
             MessageType.Reject => ReadReject(r),
             MessageType.StartGame => r.TryReadInt32(out var seed) && r.TryReadByte(out var count) && count >= 1 && count <= MaxPlayers
                 && r.TryReadBool(out var catchUp) && GameSettings.TryRead(r, out var startSettings)
-                ? new StartGameMessage(seed, count, startSettings!, catchUp) : null,
+                && r.TryReadByte(out var red) && r.TryReadByte(out var gold) && HeartStock.IsValid(red, gold)
+                ? new StartGameMessage(seed, count, startSettings!, catchUp, new HeartStock(red, gold)) : null,
             MessageType.LobbySettings => GameSettings.TryRead(r, out var lobbySettings) ? new LobbySettingsMessage(lobbySettings!) : null,
             MessageType.Ready => r.TryReadInt32(out var seed) && r.TryReadInt32(out var step) && r.TryReadInt32(out var content)
                 ? new ReadyMessage(seed, step, content) : null,
@@ -221,6 +229,13 @@ public static class MessageCodec
 
     private static bool IsPlayer(int index) => index >= 0 && index < MaxPlayers;
 
+    private static bool TryReadHeart(PacketReader r, out HeartKind heart)
+    {
+        var known = r.TryReadByte(out var value) && HeartValue.IsDefined((HeartKind)value);
+        heart = known ? (HeartKind)value : HeartKind.None;
+        return known;
+    }
+
     private static bool IsCoordinate(int value) => value >= -MaxCoordinate && value <= MaxCoordinate;
 
     private static HelloMessage? ReadHello(PacketReader r) =>
@@ -234,8 +249,8 @@ public static class MessageCodec
     private static PreviewMessage? ReadPreview(PacketReader r) =>
         r.TryReadByte(out var player) && IsPlayer(player) && r.TryReadBool(out var visible)
         && r.TryReadInt32(out var q) && IsCoordinate(q) && r.TryReadInt32(out var row) && IsCoordinate(row)
-        && r.TryReadByte(out var rotation) && rotation <= RecordingFormat.MaxRotation
-            ? new PreviewMessage(player, visible, q, row, rotation) : null;
+        && r.TryReadByte(out var rotation) && rotation <= RecordingFormat.MaxRotation && TryReadHeart(r, out var heart)
+            ? new PreviewMessage(player, visible, q, row, rotation, heart) : null;
 
     private static DocumentPartMessage? ReadDocumentPart(PacketReader r) =>
         r.TryReadByte(out var kind) && Enum.IsDefined(typeof(DocumentKind), (int)kind)
@@ -271,18 +286,19 @@ public static class MessageCodec
             tally.Add(new PlayerTally(name, tiles, points));
         }
 
-        if (!r.TryReadInt64(out var ended) || ended < 0)
+        if (!r.TryReadInt64(out var ended) || ended < 0
+            || !r.TryReadInt32(out var heartPoints) || heartPoints < 0 || heartPoints > HeartValue.MaxTotal)
         {
             return null;
         }
 
-        return new GameOverMessage(score, tally, ended);
+        return new GameOverMessage(score, tally, ended, heartPoints);
     }
 
     private static PlaceRequestMessage? ReadPlaceRequest(PacketReader r) =>
         r.TryReadInt32(out var q) && IsCoordinate(q) && r.TryReadInt32(out var row) && IsCoordinate(row)
-        && r.TryReadByte(out var rotation) && rotation <= RecordingFormat.MaxRotation && r.TryReadInt32(out var tileSeed)
-            ? new PlaceRequestMessage(q, row, rotation, tileSeed) : null;
+        && r.TryReadByte(out var rotation) && rotation <= RecordingFormat.MaxRotation && r.TryReadInt32(out var tileSeed) && TryReadHeart(r, out var heart)
+            ? new PlaceRequestMessage(q, row, rotation, tileSeed, heart) : null;
 
     private static PlaceConfirmedMessage? ReadPlaceConfirmed(PacketReader r)
     {
@@ -293,11 +309,11 @@ public static class MessageCodec
             || !r.TryReadInt32(out var tileSeed) || !r.TryReadBool(out var quest) || !r.TryReadBool(out var byPlayer)
             || !r.TryReadInt32(out var score) || !r.TryReadInt32(out var stack) || stack < 0
             || !r.TryReadInt32(out var generated) || generated < 0
-            || !r.TryReadInt32(out var questState))
+            || !r.TryReadInt32(out var questState) || !TryReadHeart(r, out var heart))
         {
             return null;
         }
 
-        return new PlaceConfirmedMessage(player, next, new PlacementRecord(index, q, row, rotation, tileSeed, quest, byPlayer, score, stack, generated, questState));
+        return new PlaceConfirmedMessage(player, next, new PlacementRecord(index, q, row, rotation, tileSeed, quest, byPlayer, score, stack, generated, questState, heart));
     }
 }

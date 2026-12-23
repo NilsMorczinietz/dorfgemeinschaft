@@ -111,6 +111,17 @@ part of the content fingerprint. A new setting is one catalog entry, its effect 
 the mod's features, a switch on the settings page (`SteamLobby.AddSettingsPage`). It also raises the protocol version and
 the group file version; a feature an older group file does not name is read as its default.
 
+## Hearts
+
+The wooden hearts (`Core/Hearts`, setting 201) are the mod's own rule; the game knows nothing of them. A heart is a field of
+the placement it came with (`PlacementRecord.Heart`), so it travels, is recorded, caught up with and continued like the
+move itself. The stock belongs to the start of a game (`StartGameMessage`, `OpenGame.Hearts`): the host takes it from the
+group's steps (`Group.HeartSteps`, `HeartPath.StockAt`), and an open game keeps it. Host and guests keep one `HeartTable`
+each; the host refuses a heart the stock does not have, a guest that is sent one leaves the game. Hearts never touch
+the game's score, which the checksums cover: their points (`HeartPoints`) are counted at the end from the edges the game
+itself counts as matching and stored beside the score. In the plugin `NetGame.Hearts` holds the heart in hand,
+`HeartPieces` draws the blocks (`HeartMesh`, children of their tiles) and `HeartStockDisplay` the stock.
+
 ## Isolated profile
 
 Multiplayer runs in a sandbox profile (`Sandbox`): save files are redirected into the mod's folder, preference changes

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Globalization;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Localization;
 using TMPro;
 using UnityEngine;
@@ -11,7 +12,7 @@ namespace Dorfgemeinschaft.Plugin.Ui;
 /// <summary>
 /// How a shared game scores, on demand: an icon under the game's menu icon (top left) opens a small
 /// card with what gives points and tiles, and closes it again; so does a click on the card. The
-/// numbers are read from the running game, never written down here. Drawn on the turn display's
+/// numbers are read from the running game (those of the hearts from <see cref="HeartValue"/>), never written down here. Drawn on the turn display's
 /// canvas, on the interface layer, so clicks and the held tile do not go through to the board.
 /// </summary>
 internal sealed class ScoringCard
@@ -38,6 +39,9 @@ internal sealed class ScoringCard
     private readonly List<(TextMeshProUGUI Label, UiText Text)> texts = new List<(TextMeshProUGUI, UiText)>();
     private readonly TextMeshProUGUI[] points = new TextMeshProUGUI[4];
     private readonly TextMeshProUGUI[] tiles = new TextMeshProUGUI[4];
+
+    /// <summary>What is about the hearts: only shown in a game that has some of that kind.</summary>
+    private readonly List<(GameObject Row, HeartKind Kind)> heartRows = new List<(GameObject, HeartKind)>();
     private bool open;
     private bool wasOver;
 
@@ -122,7 +126,7 @@ internal sealed class ScoringCard
         var over = iconHover.IsOver;
         if (over && !wasOver)
         {
-            Play(hover: true);
+            PlaySound(hover: true);
         }
 
         wasOver = over;
@@ -145,7 +149,13 @@ internal sealed class ScoringCard
     {
         foreach (var (label, text) in texts)
         {
-            label.text = Localizer.T(text);
+            label.text = text == UiText.ScoringNoteHeartText ? Localizer.F(text, Net.NetGame.HeartKey.ToString()) : Localizer.T(text);
+        }
+
+        var stock = Net.NetGame.Active?.Hearts?.Stock ?? HeartStock.None;
+        foreach (var (row, kind) in heartRows)
+        {
+            row.SetActive(kind == HeartKind.None ? stock.Total > 0 : stock.Count(kind) > 0);
         }
 
         var questTiles = configuration.gainQuestRewardTiles ? Mathf.RoundToInt(configuration.questRewardByScore.Evaluate(rewards.Score)) : 0;
@@ -177,6 +187,9 @@ internal sealed class ScoringCard
             tiles[i] = Label(row, bold, 24f, TurnDisplay.Ink, NumberWidth, TextAlignmentOptions.BottomRight);
         }
 
+        HeartRow(UiText.ScoringHeart, HeartKind.Red);
+        HeartRow(UiText.ScoringHeartGold, HeartKind.Gold);
+
         var line = Box("Line", card.transform, typeof(Image), typeof(LayoutElement));
         line.GetComponent<Image>().color = new Color(TurnDisplay.Ink.r, TurnDisplay.Ink.g, TurnDisplay.Ink.b, 0.18f);
         line.GetComponent<Image>().raycastTarget = false;
@@ -187,10 +200,20 @@ internal sealed class ScoringCard
         Note(UiText.ScoringNotePerfect, UiText.ScoringNotePerfectText);
         Note(UiText.ScoringNoteQuest, UiText.ScoringNoteQuestText);
         Note(UiText.ScoringNoteFlag, UiText.ScoringNoteFlagText);
+        heartRows.Add((Note(UiText.ScoringNoteHeart, UiText.ScoringNoteHeartText), HeartKind.None));
         Note(UiText.ScoringNoteEnd, UiText.ScoringNoteEndText);
     }
 
-    private void Note(UiText name, UiText text)
+    private void HeartRow(UiText text, HeartKind kind)
+    {
+        var row = Row(card.transform);
+        Words(row, text, semibold, 22f, TurnDisplay.Ink, 0f);
+        Label(row, bold, 24f, TurnDisplay.Ink, NumberWidth, TextAlignmentOptions.BottomRight).text = "+" + HeartValue.PerEdge(kind).ToString(CultureInfo.InvariantCulture);
+        Label(row, bold, 24f, TurnDisplay.Ink, NumberWidth, TextAlignmentOptions.BottomRight).text = "–";
+        heartRows.Add((row.gameObject, kind));
+    }
+
+    private GameObject Note(UiText name, UiText text)
     {
         var row = Row(card.transform);
         var title = Label(row, bold, 19f, TurnDisplay.Ink, NoteNameWidth, TextAlignmentOptions.TopLeft);
@@ -198,6 +221,7 @@ internal sealed class ScoringCard
         var body = Label(row, semibold, 19f, Soft, 0f, TextAlignmentOptions.TopLeft);
         body.enableWordWrapping = true;
         texts.Add((body, text));
+        return row.gameObject;
     }
 
     /// <param name="width">A fixed column on the right; 0 takes the space that is left, written from the left.</param>
@@ -253,7 +277,7 @@ internal sealed class ScoringCard
         button.onClick.AddListener(() =>
         {
             open = !open;
-            Play(hover: false);
+            PlaySound(hover: false);
 
             // At once, not with the next frame: the card is what the click is about.
             Update(Net.NetGame.Active?.Rewards);
@@ -261,7 +285,7 @@ internal sealed class ScoringCard
     }
 
     /// <summary>The sounds of the game's own menu icon next to it.</summary>
-    private static void Play(bool hover)
+    public static void PlaySound(bool hover)
     {
         var game = OverwritingSingleton<IngameUi>.Instance;
         var source = game != null ? game.menuButton : null;

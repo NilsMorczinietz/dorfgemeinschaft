@@ -5,6 +5,20 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Added
+- **Hearts**, as in the board game: small wooden blocks the players of a shared game place together. On your turn click
+  the heart at the right edge below the challenges (or press <kbd>H</kbd>) and it lies on the tile in hand; placed, it
+  stays there. At the end it brings 20 points for each edge of its tile that matches, the golden one 40. Everyone
+  sees the hearts, also on the tile another player holds.
+- The **heart path**: a save game earns its hearts. Each finished game brings one step for every 1000 points; at 5, 15 and 30
+  steps a red heart joins the stock, at 50 the golden one. The settings tab shows how far you are. Finished games you
+  already have in the history count.
+- The host can switch the hearts off on the settings tab.
+
+### Changed
+- Save games are kept, but once played with this version, older versions of the mod can no longer open them. An open game
+  goes on without hearts; they begin with the next one.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

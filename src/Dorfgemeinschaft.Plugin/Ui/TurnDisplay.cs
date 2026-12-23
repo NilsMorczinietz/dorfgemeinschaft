@@ -64,6 +64,8 @@ internal sealed class TurnDisplay : MonoBehaviour
     private NetGame? lobbyShown;
     private BoardMarks? marks;
     private ScoringCard? scoring;
+    private HeartPieces? hearts;
+    private HeartStockDisplay? heartStock;
     private ChipFactory? factory;
     private float nextAttempt;
 
@@ -109,6 +111,8 @@ internal sealed class TurnDisplay : MonoBehaviour
         var drawnElsewhere = MultiplayerMenu.Instance != null && MultiplayerMenu.Instance.DrawsBoardNotice;
         ShowLobby(beforeStart && BoardInView() && !drawnElsewhere ? net : null);
         marks!.Update(net);
+        hearts!.Update(net);
+        heartStock!.Update(net != null && net.IsPlaying && !net.IsCatchingUp && BoardInView() ? net : null);
         scoring!.Update(net != null && (net.IsPlaying || net.IsCatchingUp) && BoardInView() ? net.Rewards : null);
     }
 
@@ -152,6 +156,8 @@ internal sealed class TurnDisplay : MonoBehaviour
         notice = factory.Chip(row, ChipHeight, 28f, icon: null);
         notice.LimitWidth(MaxNoticeWidth);
         marks = new BoardMarks(factory);
+        hearts = new HeartPieces();
+        heartStock = new HeartStockDisplay(factory.Canvas);
         scoring = new ScoringCard(factory.Canvas);
         rowObject.SetActive(false);
         BuildLobbyCard();

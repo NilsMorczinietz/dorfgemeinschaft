@@ -60,6 +60,9 @@ internal sealed class NetGameSetup
     /// <summary>Host, test runs only: how new games are played (see <see cref="LaunchOptions.Settings"/>); in the menu the host chooses.</summary>
     public GameSettings Settings { get; set; } = GameSettings.Classic;
 
+    /// <summary>Host, test runs only: the group is at least this far on the path to its hearts (see <see cref="LaunchOptions.HeartSteps"/>).</summary>
+    public int HeartSteps { get; set; }
+
     /// <summary>Host: plays with this group from the start (chosen on its card in the menu); null leaves it to <see cref="Group"/>.</summary>
     public Guid? GroupId { get; set; }
 

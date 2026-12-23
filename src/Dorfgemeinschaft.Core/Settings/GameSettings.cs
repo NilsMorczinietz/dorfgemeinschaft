@@ -132,6 +132,11 @@ public sealed class GameSettings : IEquatable<GameSettings>
 
     public GameSettings WithRule(CustomRule rule, int level) => With(SettingsCatalog.RuleId(rule), level);
 
+    /// <summary>The players have the hearts their group has unlocked.</summary>
+    public bool UsesHearts => Value(SettingsCatalog.HeartsId) != 0;
+
+    public GameSettings WithHearts(bool used) => With(SettingsCatalog.HeartsId, used ? 1 : 0);
+
     /// <summary>The next tiles lie face down on the stack; else they are shown as in a game of one's own.</summary>
     public bool HidesStack => Value(SettingsCatalog.HiddenStackId) != 0;
 

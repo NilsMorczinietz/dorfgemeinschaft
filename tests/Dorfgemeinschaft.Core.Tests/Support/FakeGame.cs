@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
@@ -106,6 +107,13 @@ internal sealed class FakeGame : IGameAdapter
 
     /// <summary>A free cell this model accepts; the same on every instance in the same state.</summary>
     public (int Q, int R) AnyValidCell() => (placed + 1, 0);
+
+    /// <summary>Every tile but the third of a game may carry a heart (it stands for a quest tile).</summary>
+    public bool CurrentTileTakesHeart => started && placed != 2;
+
+    /// <summary>Occupied cells next to this one: in this model every edge matches.</summary>
+    public int MatchingEdges(int q, int r) => !occupied.Contains((q, r)) ? 0
+        : new[] { (q - 1, r), (q + 1, r), (q, r - 1), (q, r + 1) }.Count(occupied.Contains);
 
     private bool Tick()
     {

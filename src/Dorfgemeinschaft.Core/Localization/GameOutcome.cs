@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Net;
 using Dorfgemeinschaft.Session;
 
@@ -41,9 +42,22 @@ public readonly struct GameOutcome
     private readonly IReadOnlyList<PlayerTally>? tally;
 
     private GameOutcome(
-        OutcomeKind kind, int placements, int score, RejectReason reason, string expected, string detail, bool gameSaved = false, IReadOnlyList<PlayerTally>? tally = null)
+        OutcomeKind kind,
+        int placements,
+        int score,
+        RejectReason reason,
+        string expected,
+        string detail,
+        bool gameSaved = false,
+        IReadOnlyList<PlayerTally>? tally = null,
+        int heartPoints = 0,
+        int heartStepsBefore = 0,
+        int heartStepsAfter = 0)
     {
         this.tally = tally;
+        HeartPoints = heartPoints;
+        HeartStepsBefore = heartStepsBefore;
+        HeartStepsAfter = heartStepsAfter;
         GameSaved = gameSaved;
         Kind = kind;
         Placements = placements;
@@ -59,7 +73,16 @@ public readonly struct GameOutcome
 
     public int Placements { get; }
 
+    /// <summary>The game's own score, without the hearts.</summary>
     public int Score { get; }
+
+    /// <summary>What the hearts on the board added at the end.</summary>
+    public int HeartPoints { get; }
+
+    /// <summary>How far the group was on the path to its hearts before this game, and how far it is now; the same if the game did not count for it.</summary>
+    public int HeartStepsBefore { get; }
+
+    public int HeartStepsAfter { get; }
 
     public RejectReason Reason { get; }
 
@@ -75,8 +98,8 @@ public readonly struct GameOutcome
     /// <summary>What each player added to a finished game (tiles, points), as the host counted it; empty otherwise.</summary>
     public IReadOnlyList<PlayerTally> Tally => tally ?? Array.Empty<PlayerTally>();
 
-    public static GameOutcome GameOver(int placements, int score, IReadOnlyList<PlayerTally>? tally = null) =>
-        new GameOutcome(OutcomeKind.GameOver, placements, score, default, string.Empty, string.Empty, tally: tally);
+    public static GameOutcome GameOver(int placements, int score, IReadOnlyList<PlayerTally>? tally = null, int heartPoints = 0) =>
+        new GameOutcome(OutcomeKind.GameOver, placements, score, default, string.Empty, string.Empty, tally: tally, heartPoints: heartPoints);
 
     public static GameOutcome Of(OutcomeKind kind) => new GameOutcome(kind, 0, 0, default, string.Empty, string.Empty);
 
@@ -86,13 +109,37 @@ public readonly struct GameOutcome
     public static GameOutcome Failed(string detail) => new GameOutcome(OutcomeKind.Failed, 0, 0, default, string.Empty, detail);
 
     /// <summary>The same outcome, with the note that the group can continue the game.</summary>
-    public GameOutcome WithSavedGame() => new GameOutcome(Kind, Placements, Score, Reason, Expected, Detail, gameSaved: true, tally: tally);
+    public GameOutcome WithSavedGame() =>
+        new GameOutcome(Kind, Placements, Score, Reason, Expected, Detail, gameSaved: true, tally, HeartPoints, HeartStepsBefore, HeartStepsAfter);
 
-    /// <summary>One or two sentences for the player; empty for <see cref="OutcomeKind.None"/>.</summary>
-    public string Describe(UiLanguage language) =>
-        GameSaved && Kind != OutcomeKind.None && Kind != OutcomeKind.GameOver
-            ? What(language) + " " + UiStrings.Get(language, UiText.OutcomeGameSaved)
-            : What(language);
+    /// <summary>The same outcome, with how far the game took the group on the path to its hearts.</summary>
+    public GameOutcome WithHeartSteps(int before, int after) =>
+        new GameOutcome(Kind, Placements, Score, Reason, Expected, Detail, GameSaved, tally, HeartPoints, before, after);
+
+    /// <summary>A few short sentences for the player; empty for <see cref="OutcomeKind.None"/>.</summary>
+    public string Describe(UiLanguage language)
+    {
+        if (Kind == OutcomeKind.GameOver)
+        {
+            return What(language) + HeartSteps(language);
+        }
+
+        return GameSaved && Kind != OutcomeKind.None ? What(language) + " " + UiStrings.Get(language, UiText.OutcomeGameSaved) : What(language);
+    }
+
+    /// <summary>What the game brought on the path to the hearts; empty at its end, where steps lead nowhere any more.</summary>
+    private string HeartSteps(UiLanguage language)
+    {
+        var steps = HeartStepsAfter - HeartStepsBefore;
+        if (steps <= 0 || HeartPath.Next(HeartStepsBefore) == null)
+        {
+            return string.Empty;
+        }
+
+        var text = " " + (steps == 1 ? UiStrings.Get(language, UiText.OutcomeHeartStep) : UiStrings.Format(language, UiText.OutcomeHeartSteps, steps));
+        var won = HeartPath.StockAt(HeartStepsAfter).Total - HeartPath.StockAt(HeartStepsBefore).Total;
+        return won == 0 ? text : text + " " + UiStrings.Get(language, won == 1 ? UiText.OutcomeNewHeart : UiText.OutcomeNewHearts);
+    }
 
     /// <summary>Only what happened, in one short sentence (no note on the saved game): for the line on the board.</summary>
     public string Headline(UiLanguage language) => What(language);
@@ -100,6 +147,8 @@ public readonly struct GameOutcome
     private string What(UiLanguage language) => Kind switch
     {
         OutcomeKind.None => string.Empty,
+        OutcomeKind.GameOver when HeartPoints > 0 =>
+            UiStrings.Format(language, UiText.OutcomeGameOverHearts, Placements, Score + HeartPoints, Score, HeartPoints),
         OutcomeKind.GameOver => UiStrings.Format(language, UiText.OutcomeGameOver, Placements, Score),
         OutcomeKind.Left => UiStrings.Get(language, UiText.OutcomeLeft),
         OutcomeKind.EndedByHost => UiStrings.Get(language, UiText.OutcomeEndedByHost),

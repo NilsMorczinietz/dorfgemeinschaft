@@ -23,7 +23,7 @@ public class GameSettingsTests
     {
         Assert.Empty(group.History);
         Assert.Equal(GameSettings.Classic, group.Open!.Settings);
-        var body = GroupTitleTests.BodyOf(GroupCodec.EncodeFile(group));
+        var body = GroupTitleTests.Version9BodyOf(group);
         Assert.Equal(0, body[body.Length - 1]);
         var settingsAt = UnlockTimingTests.UnlockRuleAt(group) + 1;
         var classic = Encode(GameSettings.Classic);
@@ -65,7 +65,7 @@ public class GameSettingsTests
         Assert.Equal(12, SettingsCatalog.Rules.Count);
         Assert.All(SettingsCatalog.Rules, r => Assert.NotNull(SettingsCatalog.Find(SettingsCatalog.RuleId(r))));
         Assert.All(SettingsCatalog.All, d => Assert.True(d.Allows(d.Default)));
-        Assert.Equal(new[] { SettingsCatalog.HiddenStackId }, ids.Where(i => i >= SettingsCatalog.FeatureIdBase));
+        Assert.Equal(new[] { SettingsCatalog.HeartsId, SettingsCatalog.HiddenStackId }, ids.Where(i => i >= SettingsCatalog.FeatureIdBase));
         Assert.Equal(new[] { SettingsCatalog.HiddenStackId }, SettingsCatalog.All.Where(d => d.IsDisplayOnly).Select(d => d.Id));
         Assert.True(SettingsCatalog.All.Count <= SettingsCatalog.MaxEntries);
     }
@@ -73,11 +73,11 @@ public class GameSettingsTests
     [Fact]
     public void EachModeHasExactlyTheSettingsThatApplyToIt()
     {
-        // The mode and the hidden stack; Custom has its twelve rules too.
-        Assert.Equal(2, GameSettings.Classic.Entries.Count);
-        Assert.Equal(2, GameSettings.ForMode(SharedMode.Quick).Entries.Count);
-        Assert.Equal(2, GameSettings.ForMode(SharedMode.Hard).Entries.Count);
-        Assert.Equal(14, GameSettings.ForMode(SharedMode.Custom).Entries.Count);
+        // The mode, the hearts and the hidden stack; Custom has its twelve rules too.
+        Assert.Equal(3, GameSettings.Classic.Entries.Count);
+        Assert.Equal(3, GameSettings.ForMode(SharedMode.Quick).Entries.Count);
+        Assert.Equal(3, GameSettings.ForMode(SharedMode.Hard).Entries.Count);
+        Assert.Equal(15, GameSettings.ForMode(SharedMode.Custom).Entries.Count);
         Assert.True(GameSettings.ForMode(SharedMode.Custom).HasDefaultRules);
         Assert.False(Custom.HasDefaultRules);
         Assert.Equal(SharedMode.Classic, GameSettings.Classic.Mode);
@@ -121,19 +121,21 @@ public class GameSettingsTests
     [Fact]
     public void OnlyTheCanonicalFormIsRead()
     {
-        Assert.NotNull(Decode(Raw((1, 0), (202, 1))));
-        Assert.NotNull(Decode(Raw((1, 2), (202, 0))));
-        Assert.Null(Decode(Raw((1, 0))));                          // without the stack
-        Assert.Null(Decode(Raw((1, 0), (202, 2))));                // neither on nor off
-        Assert.Null(Decode(Raw((202, 1), (1, 0))));                // out of order
-        Assert.Null(Decode(Raw()));                                // nothing
-        Assert.Null(Decode(Raw((1, 4), (202, 1))));                          // no such mode
-        Assert.Null(Decode(Raw((1, -1), (202, 1))));
-        Assert.Null(Decode(Raw((2, 0), (202, 1))));                          // no mode
-        Assert.Null(Decode(Raw((1, 0), (101, 5), (202, 1))));                // a rule in Classic
-        Assert.Null(Decode(Raw((1, 0), (1, 0), (202, 1))));                  // twice
-        Assert.Null(Decode(Raw((1, 0), (201, 1), (202, 1))));                // a feature that does not exist
-        Assert.Null(Decode(Raw((1, 3), (202, 1))));                          // Custom without its rules
+        Assert.NotNull(Decode(Raw((1, 0), (201, 1), (202, 1))));
+        Assert.NotNull(Decode(Raw((1, 2), (201, 0), (202, 0))));
+        Assert.Null(Decode(Raw((1, 0), (201, 1))));                          // without the stack
+        Assert.Null(Decode(Raw((1, 0), (202, 1))));                          // without the hearts
+        Assert.Null(Decode(Raw((1, 0), (201, 1), (202, 2))));                // neither on nor off
+        Assert.Null(Decode(Raw((1, 0), (201, 2), (202, 1))));
+        Assert.Null(Decode(Raw((1, 0), (202, 1), (201, 1))));                // out of order
+        Assert.Null(Decode(Raw()));                                          // nothing
+        Assert.Null(Decode(Raw((1, 4), (201, 1), (202, 1))));                // no such mode
+        Assert.Null(Decode(Raw((1, -1), (201, 1), (202, 1))));
+        Assert.Null(Decode(Raw((2, 0), (201, 1), (202, 1))));                // no mode
+        Assert.Null(Decode(Raw((1, 0), (101, 5), (201, 1), (202, 1))));      // a rule in Classic
+        Assert.Null(Decode(Raw((1, 0), (1, 0), (201, 1), (202, 1))));        // twice
+        Assert.Null(Decode(Raw((1, 0), (201, 1), (202, 1), (203, 1))));      // a feature that does not exist
+        Assert.Null(Decode(Raw((1, 3), (201, 1), (202, 1))));                // Custom without its rules
 
         var custom = GameSettings.ForMode(SharedMode.Custom).Entries.Select(e => (e.Key, e.Value)).ToArray();
         Assert.NotNull(Decode(Raw(custom)));
@@ -177,6 +179,8 @@ public class GameSettingsTests
     [InlineData("custom", SharedMode.Custom)]
     [InlineData("CUSTOM:955415159156", SharedMode.Custom)]
     [InlineData("quick:202=0", SharedMode.Quick)]
+    [InlineData("quick:201=0", SharedMode.Quick)]
+    [InlineData("classic:201=0:202=0", SharedMode.Classic)]
     [InlineData("custom:955415159156:202=0", SharedMode.Custom)]
     public void TheShortFormNamesEveryMode(string text, SharedMode mode)
     {
@@ -244,9 +248,16 @@ public class GameSettingsTests
         // A finished and an open game, both in the file with their settings.
         var group = GroupTests.Sample(moves: 3).StartGame(Guid.NewGuid(), 7, GroupProgress.Empty, 5_000, settings: Custom);
         Assert.Single(group.History);
-        var body = GroupTitleTests.BodyOf(GroupCodec.EncodeFile(group));
-        var old = WithoutStackSetting(body, out var removed);
+        var version9 = GroupTitleTests.Version9BodyOf(group);
+        var withoutHearts = WithOlderSettings(version9, Without(201), out var removed);
         Assert.Equal(2, removed);
+        var old = WithOlderSettings(version9, Without(201, 202), out removed);
+        Assert.Equal(2, removed);
+
+        // Version 9 knew the hidden stack, but no hearts yet.
+        Assert.True(GroupCodec.TryDecodeFile(GroupTitleTests.RawFile(9, withoutHearts), out var nine));
+        Assert.Equal(GroupCodec.EncodeFile(group), GroupCodec.EncodeFile(nine!));
+        Assert.False(GroupCodec.TryDecodeFile(GroupTitleTests.RawFile(GroupCodec.FileVersion, withoutHearts), out _));
 
         Assert.True(GroupCodec.TryDecodeFile(GroupTitleTests.RawFile(8, old), out var read));
         Assert.Equal(Custom, read!.Open!.Settings);
@@ -276,16 +287,19 @@ public class GameSettingsTests
         Assert.Equal(begun.Settings, begun.Start.Group.Open!.Settings);
     }
 
-    /// <summary>Every list of settings in the body one entry shorter, as version 8 wrote it.</summary>
-    private static byte[] WithoutStackSetting(byte[] body, out int removed)
+    /// <summary>The settings as a version wrote them that did not know these features yet.</summary>
+    private static Func<GameSettings, byte[]> Without(params int[] features) =>
+        settings => Raw(settings.Entries.Where(e => !features.Contains(e.Key)).Select(e => (e.Key, e.Value)).ToArray());
+
+    /// <summary>The body with every list of settings as an older version wrote it.</summary>
+    private static byte[] WithOlderSettings(byte[] body, Func<GameSettings, byte[]> older, out int removed)
     {
         removed = 0;
         var result = body.ToList();
         foreach (var settings in new[] { GameSettings.Classic, Custom })
         {
             var now = Encode(settings);
-            var before = now.Take(now.Length - 8).ToArray();
-            before[0]--;
+            var before = older(settings);
             for (var at = 0; at + now.Length <= result.Count; at++)
             {
                 if (result.Skip(at).Take(now.Length).SequenceEqual(now))

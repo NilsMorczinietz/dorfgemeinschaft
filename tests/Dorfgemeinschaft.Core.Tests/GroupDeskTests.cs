@@ -319,7 +319,7 @@ public class GroupDeskTests
     {
         var group = Group.New(Guid.NewGuid(), 1_000, Progress(), "Abendrunde", "name:anna");
         var body = GroupTitleTests.BodyOf(GroupCodec.EncodeFile(group));
-        var at = body.Length - "name:anna".Length;
+        var at = body.Length - 4 - "name:anna".Length; // before the group's steps on the heart path
         Assert.Equal("name:anna", System.Text.Encoding.ASCII.GetString(body, at, "name:anna".Length));
         Assert.True(GroupCodec.TryDecodeFile(GroupTitleTests.OldFile(GroupCodec.FileVersion, body), out var read));
         Assert.Equal("name:anna", read!.Host);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
 using Dorfgemeinschaft.Settings;
@@ -80,25 +81,27 @@ public sealed class OpenGame
     /// <param name="placers">The player's name per placement, "" where unknown; null: all unknown.</param>
     /// <param name="unlocks">When the game's unlocks take effect; fixed when the game begins.</param>
     /// <param name="settings">How the game is played (mode, rules); null: Classic, as games were played before settings existed.</param>
-    public OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, IReadOnlyList<PlacementRecord> moves, IReadOnlyList<string>? placers = null, UnlockTiming unlocks = UnlockTiming.AtOnce, GameSettings? settings = null)
+    /// <param name="hearts">The hearts the game began with; the placements use no others.</param>
+    public OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, IReadOnlyList<PlacementRecord> moves, IReadOnlyList<string>? placers = null, UnlockTiming unlocks = UnlockTiming.AtOnce, GameSettings? settings = null, HeartStock hearts = default)
         : this(id, seed, startProgress, started, updated, moves?.Count ?? 0, moves != null && moves.Count > 0 ? moves[moves.Count - 1].Score : 0, moves,
-            placers ?? Enumerable.Repeat(string.Empty, moves?.Count ?? 0).ToArray(), unlocks, settings)
+            placers ?? Enumerable.Repeat(string.Empty, moves?.Count ?? 0).ToArray(), unlocks, settings, hearts)
     {
     }
 
     /// <summary>A summary without the placements, as offered to the players in the lobby.</summary>
-    public OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, int length, int score, UnlockTiming unlocks = UnlockTiming.AtOnce, GameSettings? settings = null)
-        : this(id, seed, startProgress, started, updated, length, score, Array.Empty<PlacementRecord>(), Array.Empty<string>(), unlocks, settings)
+    public OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, int length, int score, UnlockTiming unlocks = UnlockTiming.AtOnce, GameSettings? settings = null, HeartStock hearts = default)
+        : this(id, seed, startProgress, started, updated, length, score, Array.Empty<PlacementRecord>(), Array.Empty<string>(), unlocks, settings, hearts)
     {
     }
 
-    private OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, int length, int score, IReadOnlyList<PlacementRecord>? moves, IReadOnlyList<string> placers, UnlockTiming unlocks, GameSettings? settings)
+    private OpenGame(Guid id, int seed, GroupProgress startProgress, long started, long updated, int length, int score, IReadOnlyList<PlacementRecord>? moves, IReadOnlyList<string> placers, UnlockTiming unlocks, GameSettings? settings, HeartStock hearts)
     {
         if (id == Guid.Empty || started < 0 || updated < 0 || length < 0 || length > MaxMoves || moves == null
             || !UnlockTimings.IsDefined(unlocks)
             || (moves.Count != 0 && moves.Count != length) || placers.Count != moves.Count
             || placers.Any(p => p == null || PlayerName.Clean(p) != p)
-            || placers.Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).Count() > MaxPlacerNames)
+            || placers.Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).Count() > MaxPlacerNames
+            || !HeartTable.Fits(hearts, moves))
         {
             throw new ArgumentException("Invalid open game.");
         }
@@ -114,6 +117,7 @@ public sealed class OpenGame
         Placers = placers.ToArray();
         Unlocks = unlocks;
         Settings = settings ?? GameSettings.Classic;
+        Hearts = hearts;
     }
 
     public Guid Id { get; }
@@ -144,6 +148,9 @@ public sealed class OpenGame
 
     /// <summary>How the game is played; a continued game keeps its settings.</summary>
     public GameSettings Settings { get; }
+
+    /// <summary>The hearts the game began with; what the group unlocks later counts from its next game on.</summary>
+    public HeartStock Hearts { get; }
 
     /// <summary>False for a summary: the placements are not included.</summary>
     public bool HasMoves => Moves.Count == Length;
@@ -187,7 +194,7 @@ public sealed class OpenGame
             names[i] = name;
         }
 
-        return new OpenGame(Id, Seed, StartProgress, Started, Math.Max(Updated, updated), moves, names, Unlocks, Settings);
+        return new OpenGame(Id, Seed, StartProgress, Started, Math.Max(Updated, updated), moves, names, Unlocks, Settings, Hearts);
     }
 
     /// <summary>This copy, with the players <paramref name="other"/> knows where this one does not (same placements only).</summary>
@@ -200,7 +207,7 @@ public sealed class OpenGame
 
         // The other copy's WithMoves keeps its players along the placements both have in common.
         var completed = other.WithMoves(Moves, Placers, Updated).Placers;
-        return completed.SequenceEqual(Placers, StringComparer.Ordinal) ? this : new OpenGame(Id, Seed, StartProgress, Started, Updated, Moves, completed, Unlocks, Settings);
+        return completed.SequenceEqual(Placers, StringComparer.Ordinal) ? this : new OpenGame(Id, Seed, StartProgress, Started, Updated, Moves, completed, Unlocks, Settings, Hearts);
     }
 
     /// <summary>This copy under another rule for its unlocks (the rule the game is played with).</summary>
@@ -208,22 +215,26 @@ public sealed class OpenGame
 
     /// <summary>This copy with the host's rule for its unlocks and the host's moment of its beginning (the same in every copy).</summary>
     public OpenGame WithStart(UnlockTiming unlocks, long started) =>
-        unlocks == Unlocks && started == Started ? this : new OpenGame(Id, Seed, StartProgress, started, Math.Max(Updated, started), Length, Score, Moves, Placers, unlocks, Settings);
+        unlocks == Unlocks && started == Started ? this : new OpenGame(Id, Seed, StartProgress, started, Math.Max(Updated, started), Length, Score, Moves, Placers, unlocks, Settings, Hearts);
 
     /// <summary>This copy, shown as these settings say; how the game itself is played stays (<see cref="GameSettings.WithDisplayOf"/>).</summary>
     public OpenGame WithDisplayOf(GameSettings settings)
     {
         var shown = Settings.WithDisplayOf(settings);
-        return shown.Equals(Settings) ? this : new OpenGame(Id, Seed, StartProgress, Started, Updated, Length, Score, Moves, Placers, Unlocks, shown);
+        return shown.Equals(Settings) ? this : new OpenGame(Id, Seed, StartProgress, Started, Updated, Length, Score, Moves, Placers, Unlocks, shown, Hearts);
     }
 
-    public OpenGame Summary() => new OpenGame(Id, Seed, StartProgress, Started, Updated, Length, Score, Unlocks, Settings);
+    /// <summary>This copy as a group file's last section completes it: the hearts it began with and those on its placements.</summary>
+    internal OpenGame WithHearts(HeartStock hearts, IReadOnlyList<PlacementRecord> moves) =>
+        new OpenGame(Id, Seed, StartProgress, Started, Updated, Length, Score, moves, Placers, Unlocks, Settings, hearts);
+
+    public OpenGame Summary() => new OpenGame(Id, Seed, StartProgress, Started, Updated, Length, Score, Unlocks, Settings, Hearts);
 
     /// <summary>
     /// The game as an entry of the group's history: up to its last saved placement, with the
     /// players known for its placements (or <paramref name="players"/>, the host's count at its end).
     /// </summary>
-    public GameRecord Record(GameEnding ending, int score, long ended, GroupProgress reached, IReadOnlyList<PlayerTally>? players = null) =>
+    public GameRecord Record(GameEnding ending, int score, long ended, GroupProgress reached, IReadOnlyList<PlayerTally>? players = null, int heartPoints = 0) =>
         new GameRecord(
             Id,
             Started,
@@ -233,7 +244,8 @@ public sealed class OpenGame
             Math.Max(0, score),
             Length,
             NewlyUnlocked(StartProgress, reached),
-            players ?? (HasMoves ? GameTally.Count(Moves, Placers) : Array.Empty<PlayerTally>()));
+            players ?? (HasMoves ? GameTally.Count(Moves, Placers) : Array.Empty<PlayerTally>()),
+            heartPoints);
 
     /// <summary>Rewards completed in <paramref name="reached"/> that were not at <paramref name="start"/>.</summary>
     public static int NewlyUnlocked(GroupProgress start, GroupProgress reached)
@@ -277,9 +289,10 @@ public sealed class Group
         string? title = null,
         IEnumerable<GameRecord>? history = null,
         long titleChanged = 0,
-        string? host = null)
+        string? host = null,
+        int heartSteps = 0)
     {
-        if (id == Guid.Empty || created < 0 || lastPlayed < 0 || gamesFinished < 0 || bestScore < 0 || titleChanged < 0
+        if (id == Guid.Empty || created < 0 || lastPlayed < 0 || gamesFinished < 0 || bestScore < 0 || titleChanged < 0 || heartSteps < 0
             || (!string.IsNullOrEmpty(host) && !IsPlayerKey(host)))
         {
             throw new ArgumentException("Invalid group.");
@@ -314,6 +327,7 @@ public sealed class Group
         TitleChanged = titleChanged;
         History = GameHistory.Order(historyList);
         Host = host ?? string.Empty;
+        HeartSteps = heartSteps;
     }
 
     public Guid Id { get; }
@@ -334,7 +348,14 @@ public sealed class Group
 
     public int GamesFinished { get; }
 
+    /// <summary>The best result of a finished game, its hearts included.</summary>
     public int BestScore { get; }
+
+    /// <summary>
+    /// How far the group is on the path to its hearts (<see cref="HeartPath"/>). Counted on its own, as the history
+    /// forgets old games.
+    /// </summary>
+    public int HeartSteps { get; }
 
     /// <summary>The name its founder gave the group (or a player gave it later); empty for groups named after their members.</summary>
     public string Title { get; }
@@ -391,7 +412,11 @@ public sealed class Group
 
     /// <summary>The same group with the given host (empty: none noted); for the host's desk, which keeps its own.</summary>
     internal Group WithHost(string host) =>
-        new Group(Id, Created, LastPlayed, Members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, host);
+        new Group(Id, Created, LastPlayed, Members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, host, HeartSteps);
+
+    /// <summary>The same group this far on the path to its hearts, if it is not farther already (test runs).</summary>
+    public Group WithHeartSteps(int steps) =>
+        steps <= HeartSteps ? this : new Group(Id, Created, LastPlayed, Members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host, steps);
 
     /// <summary>The members who may sit down; the removed ones are left out.</summary>
     public IReadOnlyList<GroupMember> ActiveMembers => Members.Where(m => !m.Removed).ToList();
@@ -429,7 +454,7 @@ public sealed class Group
         var revision = top < int.MaxValue ? top + 1 : int.MaxValue;
         var entry = new GroupMember(key, known?.Name ?? name, known?.LastPlayed ?? 0, removed, revision);
         var members = Members.Where(m => m.Key != key).Append(entry);
-        return new Group(Id, Created, LastPlayed, members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
+        return new Group(Id, Created, LastPlayed, members, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host, HeartSteps);
     }
 
     /// <summary>What the group is called: its title, or else the members' names (<see cref="MemberNames"/>).</summary>
@@ -448,7 +473,7 @@ public sealed class Group
     {
         var merged = MergeMembers(Members, players ?? throw new ArgumentNullException(nameof(players)));
         var lastPlayed = merged.Count > 0 ? Math.Max(LastPlayed, merged.Max(m => m.LastPlayed)) : LastPlayed;
-        return new Group(Id, Created, lastPlayed, merged, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
+        return new Group(Id, Created, lastPlayed, merged, Progress, Open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host, HeartSteps);
     }
 
     /// <summary>A game begins: it becomes the open game (an open game with another id is dropped).</summary>
@@ -458,7 +483,8 @@ public sealed class Group
     /// When the game began, as the host recorded it (null: <paramref name="now"/>, or for a continued game its own): every
     /// copy of the group, and so every copy of its history, keeps the host's moment.
     /// </param>
-    public Group StartGame(Guid gameId, int seed, GroupProgress startProgress, long now, UnlockTiming unlocks = UnlockTiming.AtOnce, GameSettings? settings = null, long? started = null)
+    /// <param name="hearts">The hearts a new game begins with (null: what the group has unlocked, if the game is played with hearts); a continued game keeps its own.</param>
+    public Group StartGame(Guid gameId, int seed, GroupProgress startProgress, long now, UnlockTiming unlocks = UnlockTiming.AtOnce, GameSettings? settings = null, long? started = null, HeartStock? hearts = null)
     {
         if (started < 0)
         {
@@ -470,16 +496,17 @@ public sealed class Group
             // Continued: the saved placements stay until the game has gone past them (RecordMoves).
             var continued = Open.WithStart(unlocks, started ?? Open.Started);
             continued = settings != null ? continued.WithDisplayOf(settings) : continued;
-            return new Group(Id, Created, Math.Max(LastPlayed, now), Members, Progress, continued, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
+            return new Group(Id, Created, Math.Max(LastPlayed, now), Members, Progress, continued, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host, HeartSteps);
         }
 
         // An open game with another id is abandoned: it goes into the history as far as it got.
         var history = Open != null ? Abandon(Open) : History;
         var closed = Open != null ? AddClosed(Closed, Open.Id) : Closed.ToList();
         closed.Remove(gameId);
-        var open = new OpenGame(gameId, seed, startProgress, started ?? now, Math.Max(now, started ?? now), Array.Empty<PlacementRecord>(), null, unlocks, settings);
+        var open = new OpenGame(gameId, seed, startProgress, started ?? now, Math.Max(now, started ?? now), Array.Empty<PlacementRecord>(), null, unlocks, settings,
+            hearts ?? ((settings ?? GameSettings.Classic).UsesHearts ? HeartPath.StockAt(HeartSteps) : HeartStock.None));
         return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, startProgress), open, closed, GamesFinished, BestScore, Title,
-            history.Where(r => r.Id != gameId), TitleChanged, Host);
+            history.Where(r => r.Id != gameId), TitleChanged, Host, HeartSteps);
     }
 
     /// <summary>The game goes on: its placements so far and the progress reached with them.</summary>
@@ -500,19 +527,21 @@ public sealed class Group
         var open = Open.HasMoves && moves.Count < Open.Length && IsStartOf(moves, Open.Moves)
             ? Open
             : Open.WithMoves(moves, placers, now);
-        return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
+        return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), open, Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host, HeartSteps);
     }
 
     /// <summary>The open game reached its end: it is closed and goes into the history.</summary>
     /// <param name="players">Tiles and points per player as the host counted them; null: counted from the saved placements.</param>
-    public Group FinishGame(int score, GroupProgress reached, long now, IReadOnlyList<PlayerTally>? players = null)
+    /// <param name="heartPoints">What the hearts brought on top of <paramref name="score"/>.</param>
+    public Group FinishGame(int score, GroupProgress reached, long now, IReadOnlyList<PlayerTally>? players = null, int heartPoints = 0)
     {
+        var total = (int)Math.Min(int.MaxValue, Math.Max(0L, score) + heartPoints);
         var closed = Open != null ? AddClosed(Closed, Open.Id) : Closed.ToList();
         var history = Open != null
-            ? GameHistory.Add(History, Open.Record(GameEnding.Finished, score, now, reached ?? throw new ArgumentNullException(nameof(reached)), players))
+            ? GameHistory.Add(History, Open.Record(GameEnding.Finished, score, now, reached ?? throw new ArgumentNullException(nameof(reached)), players, heartPoints))
             : History;
         return new Group(Id, Created, Math.Max(LastPlayed, now), Members, GroupProgress.Merge(Progress, reached), null, closed,
-            GamesFinished + 1, Math.Max(BestScore, Math.Max(0, score)), Title, history, TitleChanged, Host);
+            GamesFinished + 1, Math.Max(BestScore, total), Title, history, TitleChanged, Host, HeartPath.Advance(HeartSteps, total));
     }
 
     /// <summary>The players chose a new game instead of the open one; what it unlocked stays.</summary>
@@ -523,7 +552,7 @@ public sealed class Group
             return this;
         }
 
-        return new Group(Id, Created, LastPlayed, Members, Progress, null, AddClosed(Closed, Open.Id), GamesFinished, BestScore, Title, Abandon(Open), TitleChanged, Host);
+        return new Group(Id, Created, LastPlayed, Members, Progress, null, AddClosed(Closed, Open.Id), GamesFinished, BestScore, Title, Abandon(Open), TitleChanged, Host, HeartSteps);
     }
 
     /// <summary>The same group without the placements of its open game: what the host shows the others in the lobby.</summary>
@@ -537,7 +566,7 @@ public sealed class Group
         }
 
         return new Group(Id, Created, LastPlayed, Members, Progress, Open, Closed, GamesFinished, BestScore, clean, History,
-            Math.Max(Math.Max(0L, now), TitleChanged < long.MaxValue ? TitleChanged + 1 : long.MaxValue), Host);
+            Math.Max(Math.Max(0L, now), TitleChanged < long.MaxValue ? TitleChanged + 1 : long.MaxValue), Host, HeartSteps);
     }
 
     /// <summary>
@@ -559,7 +588,7 @@ public sealed class Group
         return (first.Title.Length > 0 ? first.Title : second.Title, first.TitleChanged);
     }
 
-    public Group Summary() => new Group(Id, Created, LastPlayed, Members, Progress, Open?.Summary(), Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host);
+    public Group Summary() => new Group(Id, Created, LastPlayed, Members, Progress, Open?.Summary(), Closed, GamesFinished, BestScore, Title, History, TitleChanged, Host, HeartSteps);
 
     /// <summary>
     /// Merges two full copies of the same group: members and finished games of both, per entry the
@@ -633,7 +662,8 @@ public sealed class Group
             history,
             title.Changed,
             // A copy's host stays; one that has none yet takes the other's. A host's own desk keeps its own (TakeCopy).
-            mine.Host.Length > 0 ? mine.Host : theirs.Host);
+            mine.Host.Length > 0 ? mine.Host : theirs.Host,
+            Math.Max(mine.HeartSteps, theirs.HeartSteps));
     }
 
     /// <summary>How far a guest's time stamps may lie ahead of the host's clock (clocks differ a little): one day in milliseconds.</summary>
@@ -674,7 +704,8 @@ public sealed class Group
         }
 
         var open = copy.Open;
-        if (open != null && ((host.Open != null && open.Id != host.Open.Id) || open.Started > latest || open.Updated > latest))
+        if (open != null && ((host.Open != null && open.Id != host.Open.Id) || open.Started > latest || open.Updated > latest
+            || (host.Open != null && open.Hearts != host.Open.Hearts)))
         {
             open = null;
         }
@@ -693,7 +724,8 @@ public sealed class Group
             titled ? copy.Title : string.Empty,
             copy.History.Where(r => r.Id != hostsOpen && r.Started <= latest && r.Ended <= latest),
             titled ? copy.TitleChanged : 0,
-            host.Host);
+            host.Host,
+            copy.HeartSteps);
     }
 
     /// <summary>
@@ -737,7 +769,8 @@ public sealed class Group
             history,
             title.Changed,
             // A copy's host never changes; one without a host yet (saved before hosts were noted) takes the table's.
-            Host.Length > 0 ? Host : header.Host);
+            Host.Length > 0 ? Host : header.Host,
+            Math.Max(HeartSteps, header.HeartSteps));
     }
 
     /// <summary>
@@ -761,7 +794,7 @@ public sealed class Group
         var titleKnown = NewerTitle(offered, mine) == (offered.Title, offered.TitleChanged);
         var historyKnown = GameHistory.Covers(offered.History, mine.History);
         return progressKnown && membersKnown && closedKnown && openKnown && titleKnown && historyKnown
-            && offered.GamesFinished >= mine.GamesFinished && offered.BestScore >= mine.BestScore;
+            && offered.GamesFinished >= mine.GamesFinished && offered.BestScore >= mine.BestScore && offered.HeartSteps >= mine.HeartSteps;
     }
 
     /// <summary>True when <paramref name="part"/> is the beginning of <paramref name="whole"/> (same cells, turns and tiles).</summary>
@@ -787,7 +820,7 @@ public sealed class Group
     public static bool SameMove(PlacementRecord a, PlacementRecord b) =>
         a.Q == b.Q && a.R == b.R && a.Rotation == b.Rotation && a.TileSeed == b.TileSeed && a.IsQuestTile == b.IsQuestTile
         && a.PlacedByPlayer == b.PlacedByPlayer && a.Score == b.Score && a.StackHeight == b.StackHeight
-        && a.GeneratedTiles == b.GeneratedTiles && a.QuestState == b.QuestState;
+        && a.GeneratedTiles == b.GeneratedTiles && a.QuestState == b.QuestState && a.Heart == b.Heart;
 
     /// <summary>The history with this open game in it as abandoned, if anything was placed in it.</summary>
     private IReadOnlyList<GameRecord> Abandon(OpenGame open) =>

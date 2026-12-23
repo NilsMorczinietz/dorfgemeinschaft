@@ -100,6 +100,10 @@ public sealed class Plugin : BaseUnityPlugin
             "Interface", "PingKey", UnityEngine.KeyCode.G,
             "Key that pings the spot under the mouse in a multiplayer game, so the others find it quickly.").Value;
 
+        NetGame.HeartKey = Config.Bind(
+            "Interface", "HeartKey", UnityEngine.KeyCode.H,
+            "Key that puts a heart of the shared stock on the tile in hand in a multiplayer game (pressed again: the next kind, then none).").Value;
+
         var dumpUi = Config.Bind(
             "Debug", "DumpUi", false,
             "Development tool: wait for the main menu, write the game's interface to BepInEx/Dorfgemeinschaft/ui-dump.txt "
@@ -299,6 +303,7 @@ public sealed class Plugin : BaseUnityPlugin
             Group = options.Group,
             Unlocks = options.Unlocks,
             Settings = options.Settings,
+            HeartSteps = options.HeartSteps,
         };
 
         BootIntoClassicGame();

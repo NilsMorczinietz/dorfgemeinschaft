@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using Dorfgemeinschaft.Groups;
+using Dorfgemeinschaft.Hearts;
 using Dorfgemeinschaft.Localization;
 using Dorfgemeinschaft.Plugin.Net;
 using Dorfgemeinschaft.Plugin.Patches;
@@ -823,6 +824,9 @@ internal sealed partial class SteamLobby : MonoBehaviour
                     break;
                 case MenuToggle toggle:
                     rows.Text((toggle.On ? "[x] " : "[  ] ") + toggle.Text, text, Hint);
+                    break;
+                case MenuHeartPath path:
+                    rows.Text($"{path.Steps} ({string.Join(", ", HeartPath.Stages.Select(stage => stage.Steps))})", text, Color.white);
                     break;
                 case MenuRow row when row.Click != null:
                     rows.Buttons(new PanelButton(row.Text + " – " + row.Details, row.Click));

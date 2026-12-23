@@ -60,9 +60,9 @@ public class PlayerTallyTests
         Assert.False(MessageCodec.TryDecode(Packet(new PlayerTally("<b>", 3, 40)), out _));
         Assert.False(MessageCodec.TryDecode(Packet(new PlayerTally("Anna", MessageCodec.MaxRecordedEvents + 1, 40)), out _));
 
-        // A negative count (the points end 8 bytes before the packet: the end time follows), and more entries than there may be.
+        // A negative count (the points end 12 bytes before the packet: the end time and the points of the hearts follow), and more entries than there may be.
         var negative = Packet(new PlayerTally("Anna", 3, 40));
-        negative[negative.Length - 1 - 8] = 0xFF;
+        negative[negative.Length - 1 - 12] = 0xFF;
         Assert.False(MessageCodec.TryDecode(negative, out _));
         var many = Packet(Enumerable.Range(0, GameTally.MaxEntries).Select(i => new PlayerTally("P" + i, 1, 1)).ToArray());
         many[5]++;
@@ -81,10 +81,9 @@ public class PlayerTallyTests
         Assert.True(MessageCodec.TryDecode(packet, out var decoded));
         Assert.Equal(1_766_000_000_123, Assert.IsType<GameOverMessage>(decoded).Ended);
 
-        // Before the end time, a cut packet; a negative time is refused.
+        // A cut packet; a negative time is refused (the points of the hearts follow it).
         Assert.False(MessageCodec.TryDecode(packet.Take(packet.Length - 1).ToArray(), out _));
-        packet[packet.Length - 1] = 0xFF;
-        packet[packet.Length - 8] = 0xFF;
+        packet[packet.Length - 5] = 0xFF;
         Assert.False(MessageCodec.TryDecode(packet, out _));
         Assert.Throws<ArgumentOutOfRangeException>(() => new GameOverMessage(1, Array.Empty<PlayerTally>(), -1));
     }
