@@ -5,6 +5,8 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
 ### Added
 - **Hearts**, as in the board game: small wooden blocks the players of a shared game place together. On your turn click
   the heart at the right edge below the challenges (or press <kbd>H</kbd>) and it lies on the tile in hand; placed, it
@@ -216,7 +218,8 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
 
-[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.8.0
 [0.7.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.7.0
 [0.6.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.6.0
 [0.5.3]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.3
