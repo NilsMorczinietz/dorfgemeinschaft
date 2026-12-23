@@ -13,13 +13,13 @@ public class OpenTableTests
     [Fact]
     public void WhatTheHostWritesIsReadBack()
     {
-        Assert.True(OpenTable.TryRead("0.1.0", "0.1.0", OpenTable.GroupValue(GroupId), OpenTable.PlayersValue(2), 4, out var group, out var players));
+        Assert.True(OpenTable.TryRead("0.1.0", OpenTable.GroupValue(GroupId), OpenTable.PlayersValue(2), 4, out var group, out var players));
         Assert.Equal(GroupId, group);
         Assert.Equal(2, players);
     }
 
     [Theory]
-    [InlineData("0.2.0", "22222222333344445555666666666666", "2")]       // another version
+    [InlineData("<b>9</b>", "22222222333344445555666666666666", "2")]    // not a version
     [InlineData("", "22222222333344445555666666666666", "2")]            // not a table of the mod
     [InlineData("0.1.0", "", "2")]                                       // no group
     [InlineData("0.1.0", "00000000000000000000000000000000", "2")]       // empty group
@@ -32,11 +32,11 @@ public class OpenTableTests
     [InlineData("0.1.0", "22222222333344445555666666666666", "002")]
     [InlineData("0.1.0", "22222222333344445555666666666666", "")]
     public void AnythingElseIsNoOpenTable(string version, string group, string players) =>
-        Assert.False(OpenTable.TryRead(version, "0.1.0", group, players, 4, out _, out _));
+        Assert.False(OpenTable.TryRead(version, group, players, 4, out _, out _));
 
     [Fact]
     public void NullsAreNoOpenTable() =>
-        Assert.False(OpenTable.TryRead(null, "0.1.0", null, null, 4, out _, out _));
+        Assert.False(OpenTable.TryRead(null, null, null, 4, out _, out _));
 
     [Fact]
     public void MembersAndTheHostsFriendsAreLetIn()

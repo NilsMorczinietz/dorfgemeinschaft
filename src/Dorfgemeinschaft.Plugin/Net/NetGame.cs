@@ -504,13 +504,16 @@ internal sealed partial class NetGame : MonoBehaviour
             case ClientState.Rejected when session.Rejection?.Reason == RejectReason.GameKeepsDiverging:
                 Finish(false, "this game kept drifting from the host's and was removed", GameOutcome.Of(OutcomeKind.KeptDrifting));
                 return;
-            case ClientState.Rejected when session.Rejection?.Reason == RejectReason.Removed:
-                Finish(false, "removed from the save game by the host", GameOutcome.Rejected(RejectReason.Removed, string.Empty));
+            case ClientState.Rejected when session.Rejection?.Reason == RejectReason.Removed && session.PlayerIndex >= 0:
+                Finish(false, "removed from the save game by the host", GameOutcome.Of(OutcomeKind.Removed));
                 return;
             case ClientState.Rejected:
                 var reason = session.Rejection?.Reason ?? default;
                 var expected = PlayerName.Sanitize(session.Rejection?.Expected ?? string.Empty);
                 Finish(false, $"the host refused the connection: {reason} (host has {expected})", GameOutcome.Rejected(reason, expected));
+                return;
+            case ClientState.Disconnected when session.PlayerIndex < 0:
+                Finish(false, "the host did not answer", GameOutcome.Of(OutcomeKind.NoAnswer));
                 return;
             case ClientState.Disconnected:
                 Finish(false, "connection to the host lost", GameOutcome.Of(OutcomeKind.HostLost));

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Dorfgemeinschaft.Updates;
 
 namespace Dorfgemeinschaft.Groups;
 
@@ -24,14 +25,15 @@ public static class OpenTable
     public static string PlayersValue(int players) => players.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// Reads a lobby's data: a table of this mod in this version, for a group, with 1 to
-    /// <paramref name="maxPlayers"/> players. False for anything else.
+    /// Reads a lobby's data: a table of this mod, for a group, with 1 to <paramref name="maxPlayers"/> players.
+    /// False for anything else. The table may be of another version (nobody can sit down there, but the player is
+    /// told why), so <paramref name="version"/> must be a well-formed one.
     /// </summary>
-    public static bool TryRead(string? version, string expectedVersion, string? group, string? players, int maxPlayers, out Guid groupId, out int playerCount)
+    public static bool TryRead(string? version, string? group, string? players, int maxPlayers, out Guid groupId, out int playerCount)
     {
         groupId = Guid.Empty;
         playerCount = 0;
-        return version == expectedVersion
+        return SemanticVersion.TryParse(version, out _)
             && group != null && group.Length == 32 && Guid.TryParseExact(group, "N", out groupId) && groupId != Guid.Empty
             && players != null && players.Length is > 0 and <= 2
             && int.TryParse(players, NumberStyles.None, CultureInfo.InvariantCulture, out playerCount)

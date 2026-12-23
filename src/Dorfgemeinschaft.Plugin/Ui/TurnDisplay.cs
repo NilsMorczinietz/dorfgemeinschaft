@@ -100,7 +100,9 @@ internal sealed class TurnDisplay : MonoBehaviour
         else if (net == null && OutcomeVisible())
         {
             // Only the short sentence: the line must stay between the game's icons in the corners.
-            ShowNotice(Localizer.T(UiText.OutcomeTitle) + " · " + NetGame.LastOutcome.Headline(Localizer.Language));
+            var outcome = NetGame.LastOutcome;
+            var headline = outcome.Headline(Localizer.Language);
+            ShowNotice(outcome.Kind == OutcomeKind.GameOver ? Localizer.T(UiText.OutcomeTitle) + " · " + headline : headline);
         }
         else
         {

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Dorfgemeinschaft.Localization;
 
@@ -24,10 +26,6 @@ public enum UiText
     Joining,
     LobbyCreateFailed,
     InvitationIgnored,
-    JoinFailed,
-    NotAModGame,
-    OtherModVersion,
-    HostGone,
     OverlayOff,
     OpenAt,
     WaitingForHost,
@@ -54,14 +52,6 @@ public enum UiText
     OutcomeHostLost,
     OutcomeKeptDrifting,
     OutcomeFailed,
-    RejectProtocol,
-    RejectModVersion,
-    RejectGameVersion,
-    RejectFull,
-    RejectRunning,
-    RejectNotInvited,
-    RejectRemoved,
-    RejectContent,
     GroupName,
     GroupNew,
     SeatNew,
@@ -93,8 +83,6 @@ public enum UiText
     GroupCardOneGame,
     GroupCardOpen,
     GroupCardHost,
-    GroupHostOnly,
-    GroupHostUnknown,
     NewGroupTitle,
     NewGroupPlaceholder,
     NewGroupDefault,
@@ -200,6 +188,38 @@ public enum UiText
     PagePrevious,
     CloseTable,
     PageNext,
+    TheHost,
+    SeatJoining,
+    Join,
+    TryAgain,
+    LookForUpdate,
+    JoinProblemTitle,
+    JoinTableClosed,
+    JoinTableFull,
+    JoinNoSeatNow,
+    JoinSteamRefused,
+    JoinTooManyAttempts,
+    JoinSteamFailed,
+    JoinNoAnswer,
+    JoinNotAModGame,
+    JoinHostNewer,
+    JoinHostOlder,
+    JoinOtherModVersion,
+    JoinOtherGameVersion,
+    JoinOtherContent,
+    JoinNotInvited,
+    JoinRemoved,
+    HostAwayTitle,
+    HostOpenTitle,
+    HostOpen,
+    HostAwayUnknown,
+    HostAwayNotAFriend,
+    HostAwayOffline,
+    HostAwayNotPlaying,
+    HostAwayPlaying,
+    HostAwayNext,
+    OutcomeNoAnswer,
+    OutcomeRemoved,
 }
 
 /// <summary>The mod's texts in English and German.</summary>
@@ -217,12 +237,12 @@ public static class UiStrings
             "Dieser Steam-Client bietet nicht, was der Mehrspielermodus braucht."),
         [UiText.OpeningGame] = T("Opening the game …", "Spiel wird eröffnet …"),
         [UiText.Joining] = T("Joining …", "Trete bei …"),
-        [UiText.LobbyCreateFailed] = T("Steam could not open the game (code {0}).", "Steam konnte das Spiel nicht eröffnen (Code {0})."),
-        [UiText.InvitationIgnored] = T("Invitation ignored: leave the current game first.", "Einladung ignoriert: Verlasse zuerst das laufende Spiel."),
-        [UiText.JoinFailed] = T("Could not join (code {0}). The game may be full.", "Beitritt nicht möglich (Code {0}). Vielleicht ist das Spiel voll."),
-        [UiText.NotAModGame] = T("That is not a Dorfgemeinschaft game.", "Das ist kein Dorfgemeinschaft-Spiel."),
-        [UiText.OtherModVersion] = T("The host uses version {0} of the mod, you have {1}.", "Der Host nutzt Version {0} der Mod, du hast {1}."),
-        [UiText.HostGone] = T("The host has left.", "Der Host ist gegangen."),
+        [UiText.LobbyCreateFailed] = T(
+            "Steam could not open the save game right now. Try again in a moment.",
+            "Steam konnte den Spielstand gerade nicht öffnen. Versuch es gleich noch einmal."),
+        [UiText.InvitationIgnored] = T(
+            "You already sit at a table. Leave it first, then accept the invitation again.",
+            "Du sitzt schon an einem Tisch. Verlasse ihn zuerst und nimm die Einladung dann noch einmal an."),
         [UiText.OverlayOff] = T("Switch on the Steam overlay to invite friends.", "Zum Einladen das Steam-Overlay einschalten."),
         [UiText.OpenAt] = T("Open at {0}", "Offen bei {0}"),
         [UiText.WaitingForHost] = T("Waiting for the host …", "Warte auf den Host …"),
@@ -252,23 +272,9 @@ public static class UiStrings
         [UiText.OutcomeKeptDrifting] = T(
             "Your game kept drifting from the host's, so you were taken out.",
             "Dein Spiel wich immer wieder von dem des Hosts ab, deshalb wurdest du herausgenommen."),
-        [UiText.OutcomeFailed] = T("The game could not go on: {0}", "Das Spiel konnte nicht weiterlaufen: {0}"),
-        [UiText.RejectProtocol] = T(
-            "The host uses another version of the mod (network protocol {0}).",
-            "Der Host nutzt eine andere Version der Mod (Netzwerkprotokoll {0})."),
-        [UiText.RejectModVersion] = T("The host uses version {0} of the mod.", "Der Host nutzt Version {0} der Mod."),
-        [UiText.RejectGameVersion] = T("The host has version {0} of Dorfromantik.", "Der Host hat Dorfromantik in Version {0}."),
-        [UiText.RejectFull] = T("The game is full.", "Das Spiel ist voll."),
-        [UiText.RejectNotInvited] = T(
-            "Only the players of this save game and the host's Steam friends can sit down here.",
-            "Hier spielen nur Mitspieler dieses Spielstands und Steam-Freunde des Hosts."),
-        [UiText.RejectRemoved] = T(
-            "The host removed you from this save game; you cannot join it any more.",
-            "Der Host hat dich aus diesem Spielstand entfernt; beitreten kannst du nicht mehr."),
-        [UiText.RejectRunning] = T("The game is already running and has no free seat.", "Das Spiel läuft schon und hat keinen freien Platz."),
-        [UiText.RejectContent] = T(
-            "Your game content differs from the host's (another game version?).",
-            "Dein Spielinhalt weicht von dem des Hosts ab (andere Spielversion?)."),
+        [UiText.OutcomeFailed] = T(
+            "An error ended the game. Details are in the file BepInEx/LogOutput.log.",
+            "Ein Fehler hat das Spiel beendet. Einzelheiten stehen in der Datei BepInEx/LogOutput.log."),
         [UiText.GroupName] = T("Save game: {0}", "Spielstand: {0}"),
         [UiText.GroupNew] = T("New save game", "Neuer Spielstand"),
         [UiText.SeatNew] = T("New", "Neu"),
@@ -309,10 +315,6 @@ public static class UiStrings
         [UiText.GroupCardOneGame] = T("1 game", "1 Partie"),
         [UiText.GroupCardOpen] = T("Game open", "Partie offen"),
         [UiText.GroupCardHost] = T("Host: {0}", "Host: {0}"),
-        [UiText.GroupHostUnknown] = T("its host", "der Host"),
-        [UiText.GroupHostOnly] = T(
-            "Only {0} opens this save game. As soon as {0} has it open, its card says “Open at {0}” and you sit down with one click.",
-            "Diesen Spielstand öffnet nur {0}. Sobald {0} ihn offen hat, steht auf der Karte „Offen bei {0}“ und du setzt dich mit einem Klick dazu."),
         [UiText.NewGroupTitle] = T("What should the save game be called?", "Wie soll der Spielstand heißen?"),
         [UiText.NewGroupPlaceholder] = T("Name of the save game", "Name des Spielstands"),
         [UiText.NewGroupDefault] = T("Save game {0}", "Spielstand {0}"),
@@ -443,6 +445,74 @@ public static class UiStrings
         [UiText.ScoringNoteEndText] = T(
             "When the stack is empty. Points count for everyone.",
             "Wenn der Stapel leer ist. Punkte zählen gemeinsam."),
+        [UiText.TheHost] = T("the host", "der Host"),
+        [UiText.SeatJoining] = T("Joining …", "Tritt bei …"),
+        [UiText.Join] = T("Join", "Beitreten"),
+        [UiText.TryAgain] = T("Try again", "Nochmal versuchen"),
+        [UiText.LookForUpdate] = T("Look for update", "Update suchen"),
+        [UiText.JoinProblemTitle] = T("Joining did not work", "Beitreten hat nicht geklappt"),
+        [UiText.JoinTableClosed] = T("{0} has closed the save game in the meantime.", "{0} hat den Spielstand inzwischen geschlossen."),
+        [UiText.JoinTableFull] = T(
+            "All four seats are taken. As soon as someone leaves, you can join.",
+            "Alle vier Plätze sind besetzt. Sobald jemand geht, kannst du beitreten."),
+        [UiText.JoinNoSeatNow] = T(
+            "There is no free seat right now. Try again in a moment.",
+            "Gerade ist kein Platz frei. Versuch es gleich noch einmal."),
+        [UiText.JoinSteamRefused] = T(
+            "Steam does not let you in here. Perhaps you are not friends on Steam, or someone at the table is blocked.",
+            "Steam lässt dich hier nicht hinein. Vielleicht seid ihr auf Steam nicht befreundet, oder jemand am Tisch ist blockiert."),
+        [UiText.JoinTooManyAttempts] = T(
+            "Too many attempts in a short time. Wait a moment, then try again.",
+            "Zu viele Versuche in kurzer Zeit. Warte einen Moment und versuch es dann noch einmal."),
+        [UiText.JoinSteamFailed] = T(
+            "Steam could not connect you right now. Try again in a moment.",
+            "Steam konnte dich gerade nicht verbinden. Versuch es gleich noch einmal."),
+        [UiText.JoinNoAnswer] = T(
+            "{0} does not answer, perhaps because of a bad connection. Try again in a moment.",
+            "{0} antwortet nicht, vielleicht wegen einer schlechten Verbindung. Versuch es gleich noch einmal."),
+        [UiText.JoinNotAModGame] = T(
+            "This invitation does not lead to a multiplayer save game.",
+            "Diese Einladung führt zu keinem Mehrspieler-Spielstand."),
+        [UiText.JoinHostNewer] = T(
+            "{0} plays with version {1} of the mod, you still have {2}. Update yours, then you can play together.",
+            "{0} spielt mit Version {1} der Mod, du hast noch {2}. Aktualisiere deine, dann könnt ihr zusammen spielen."),
+        [UiText.JoinHostOlder] = T(
+            "{0} still plays with version {1} of the mod, you already have {2}. {0} has to update, then you can play together.",
+            "{0} spielt noch mit Version {1} der Mod, du hast schon {2}. {0} muss aktualisieren, dann könnt ihr zusammen spielen."),
+        [UiText.JoinOtherModVersion] = T(
+            "You have different versions of the mod. Everyone at the table needs the same one.",
+            "Ihr habt verschiedene Versionen der Mod. Alle am Tisch brauchen dieselbe."),
+        [UiText.JoinOtherGameVersion] = T(
+            "{0} has Dorfromantik {1}, you have {2}. Let Steam update the game, then you can play together.",
+            "{0} hat Dorfromantik {1}, du hast {2}. Lasst Steam das Spiel aktualisieren, dann könnt ihr zusammen spielen."),
+        [UiText.JoinOtherContent] = T(
+            "Your game has other content than the table. Check that everyone has the same version of Dorfromantik.",
+            "Dein Spiel hat andere Inhalte als der Tisch. Prüft, ob alle dieselbe Version von Dorfromantik haben."),
+        [UiText.JoinNotInvited] = T(
+            "You do not belong to this save game yet. {0} has to be your friend on Steam, then you can join.",
+            "Du gehörst noch nicht zu diesem Spielstand. {0} muss auf Steam mit dir befreundet sein, dann kannst du beitreten."),
+        [UiText.JoinRemoved] = T(
+            "{0} removed you from this save game. You can only join again when you are let back in.",
+            "{0} hat dich aus diesem Spielstand entfernt. Beitreten kannst du erst, wenn du wieder zugelassen wirst."),
+        [UiText.HostAwayTitle] = T("Not open right now", "Gerade nicht offen"),
+        [UiText.HostOpenTitle] = T("Now open", "Jetzt offen"),
+        [UiText.HostOpen] = T("{0} has opened the save game.", "{0} hat den Spielstand geöffnet."),
+        [UiText.HostAwayUnknown] = T("Only {0} can open this save game.", "Nur {0} kann diesen Spielstand öffnen."),
+        [UiText.HostAwayNotAFriend] = T(
+            "Only {0} can open this save game. Become friends on Steam, then you see here when it is open.",
+            "Nur {0} kann diesen Spielstand öffnen. Befreundet euch auf Steam, dann siehst du hier, wann er offen ist."),
+        [UiText.HostAwayOffline] = T(
+            "Only {0} can open this save game and is offline on Steam.",
+            "Nur {0} kann diesen Spielstand öffnen und ist auf Steam gerade offline."),
+        [UiText.HostAwayNotPlaying] = T(
+            "Only {0} can open this save game and is not playing Dorfromantik right now.",
+            "Nur {0} kann diesen Spielstand öffnen und spielt gerade nicht Dorfromantik."),
+        [UiText.HostAwayPlaying] = T(
+            "{0} is playing Dorfromantik but has not opened this save game yet.",
+            "{0} spielt gerade Dorfromantik, hat diesen Spielstand aber noch nicht geöffnet."),
+        [UiText.HostAwayNext] = T("Once it is open, you can join here.", "Sobald er offen ist, kannst du hier beitreten."),
+        [UiText.OutcomeNoAnswer] = T("The host did not answer.", "Der Host hat nicht geantwortet."),
+        [UiText.OutcomeRemoved] = T("The host removed you from this save game.", "Der Host hat dich aus diesem Spielstand entfernt."),
     };
 
     /// <summary>Every text key, for checks.</summary>
@@ -454,6 +524,17 @@ public static class UiStrings
     /// <summary>Fills the placeholders; numbers are written the same in every language.</summary>
     public static string Format(UiLanguage language, UiText text, params object[] args) =>
         string.Format(CultureInfo.InvariantCulture, Get(language, text), args);
+
+    /// <summary>
+    /// Fills in the host's name as {0} and the rest after it. Without a name the text speaks of "the host", with a
+    /// capital where a sentence begins.
+    /// </summary>
+    public static string FormatHost(UiLanguage language, UiText text, string host, params object[] args)
+    {
+        var named = !string.IsNullOrEmpty(host);
+        var filled = Format(language, text, new object[] { named ? host : Get(language, UiText.TheHost) }.Concat(args).ToArray());
+        return named ? filled : Regex.Replace(filled, @"(?:\A|\. )\p{Ll}", start => start.Value.ToUpperInvariant());
+    }
 
     /// <summary>A day as players read it: "19.12.2026" in German, "19 Dec 2026" in English.</summary>
     public static string Date(UiLanguage language, DateTime day) => language == UiLanguage.German

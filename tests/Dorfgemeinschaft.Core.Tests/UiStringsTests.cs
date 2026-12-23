@@ -45,7 +45,7 @@ public class UiStringsTests
     public void GermanIsReallyGerman()
     {
         Assert.Equal("Mehrspieler", UiStrings.Get(UiLanguage.German, UiText.MenuEntry));
-        Assert.Equal("Der Host nutzt Version 1.2 der Mod, du hast 1.3.", UiStrings.Format(UiLanguage.German, UiText.OtherModVersion, "1.2", "1.3"));
+        Assert.Equal("Spielstand: Runde", UiStrings.Format(UiLanguage.German, UiText.GroupName, "Runde"));
         Assert.Equal("1234 tiles placed, 56789 points together.", UiStrings.Format(UiLanguage.English, UiText.OutcomeGameOver, 1234, 56789));
 
         // A German text that equals the English one is a forgotten translation, except where both languages write it alike.

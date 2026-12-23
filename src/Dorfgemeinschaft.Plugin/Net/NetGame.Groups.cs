@@ -199,6 +199,9 @@ internal sealed partial class NetGame
     /// <summary>Saved placements that could not be placed the same way again (the host knows).</summary>
     public int RestoreSkipped => host?.RestoreSkipped ?? 0;
 
+    /// <summary>Host: whether the player with this key sits at the table.</summary>
+    public bool HasSeat(string key) => host?.SeatOf(key) != null;
+
     /// <summary>Names of the players at the table who are not yet members of the lobby's group.</summary>
     public IReadOnlyList<string> Newcomers
     {

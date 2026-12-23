@@ -91,6 +91,12 @@ internal static class SteamNative
     [return: MarshalAs(UnmanagedType.I1)]
     public static extern bool HasFriend(IntPtr friends, ulong steamId, int friendFlags);
 
+    /// <summary>k_EPersonaStateOffline; also what a friend looks like who chose to be invisible.</summary>
+    public const int PersonaStateOffline = 0;
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "SteamAPI_ISteamFriends_GetFriendPersonaState")]
+    public static extern int GetFriendPersonaState(IntPtr friends, ulong steamId);
+
     /// <summary>Which game a friend plays and in which lobby; false when they play nothing.</summary>
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "SteamAPI_ISteamFriends_GetFriendGamePlayed")]
     [return: MarshalAs(UnmanagedType.I1)]

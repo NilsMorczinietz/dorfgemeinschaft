@@ -52,7 +52,9 @@ Transports implement `INetTransport` and only see peer ids and byte packets:
 
 - **`SteamTransport`** for real games: a Steam lobby is the guest list (friends only), messages travel through
   `ISteamNetworkingMessages` over Steam's relay, so players never see each other's IP addresses. The host accepts
-  messages only from lobby members, guests only from the lobby owner.
+  messages only from lobby members, guests only from the lobby owner. A lobby member without a seat is shown to the host
+  as joining (`JoiningPlayers`). Whoever does not get a seat is told why by a `JoinProblem` (from Steam's answer, the
+  lobby's data or the host's refusal); a `GameOutcome` is only about games one sat in.
 - **`TcpTransport`** for development: two to four instances on one machine, listening on `127.0.0.1` only.
 
 ### Using Steam without touching the game's Steam setup

@@ -6,6 +6,7 @@ using Dorfgemeinschaft.Groups;
 using Dorfgemeinschaft.Localization;
 using Dorfgemeinschaft.Plugin.Groups;
 using Dorfgemeinschaft.Plugin.Ui;
+using Dorfgemeinschaft.Plugin.Updates;
 using Dorfgemeinschaft.Session;
 
 namespace Dorfgemeinschaft.Plugin.Steam;
@@ -94,7 +95,7 @@ internal sealed partial class SteamLobby
             var ours = chosen.MayHost(OwnKey) || chosen.Host.Length == 0;
             cards.Add(OpenTableCard(chosen, picture) ?? new MenuCard(
                 GroupTitle(chosen),
-                ours ? Details(chosen) : Details(chosen) + "\n" + Localizer.F(UiText.GroupCardHost, HostName(chosen)),
+                ours ? Details(chosen) : (Details(chosen) + "\n" + HostLine(chosen)).TrimEnd(),
                 ours ? () => HostWith(chosen) : () => othersGroupShown = chosen,
                 () => groupToDelete = chosen)
             {
@@ -110,7 +111,11 @@ internal sealed partial class SteamLobby
                 new PanelButton(Localizer.T(UiText.SavesOlder), () => savesPage++, savesPage < pages - 1));
         }
 
-        if (groupNameDraft != null)
+        if (joinProblem != null)
+        {
+            content.Dialog = JoinProblemDialog(joinProblem);
+        }
+        else if (groupNameDraft != null)
         {
             content.Dialog = new PopupContent(
                 Localizer.T(UiText.NewGroupTitle),
@@ -141,15 +146,7 @@ internal sealed partial class SteamLobby
         }
         else if (othersGroupShown != null)
         {
-            var shown = othersGroupShown;
-            void Close() => othersGroupShown = null;
-            content.Dialog = new PopupContent(
-                GroupTitle(shown),
-                Localizer.F(UiText.GroupHostOnly, HostName(shown)),
-                new PanelButton(Localizer.T(UiText.Back), Close))
-            {
-                Cancel = Close,
-            };
+            content.Dialog = HostAwayDialog(othersGroupShown, Whereabouts(othersGroupShown));
         }
         else if (removedGroupShown != null)
         {
@@ -170,9 +167,56 @@ internal sealed partial class SteamLobby
         }
     }
 
-    /// <summary>The name the save game knows its host by (its host has always played in it, so is among its members).</summary>
+    /// <summary>
+    /// A click on another host's save game that is not open: where its host is. It follows what Steam says, so once the
+    /// host opens the save game, the player sits down from here.
+    /// </summary>
+    private PopupContent HostAwayDialog(Group group, HostWhereabouts where)
+    {
+        void Close() => othersGroupShown = null;
+        var buttons = new List<PanelButton> { new PanelButton(Localizer.T(UiText.Back), Close) };
+        if (TableOf(group) is { } table)
+        {
+            buttons.Insert(0, new PanelButton(Localizer.T(UiText.Join), () => JoinTable(table)));
+        }
+
+        return new PopupContent(HostAway.Title(Localizer.Language, where), HostAway.Describe(Localizer.Language, where, HostName(group)), buttons.ToArray())
+        {
+            Cancel = Close,
+        };
+    }
+
+    /// <summary>Why the player could not sit down, with the button that helps, if one does.</summary>
+    private PopupContent JoinProblemDialog(JoinProblem problem)
+    {
+        void Close() => joinProblem = null;
+        var buttons = new List<PanelButton> { new PanelButton(Localizer.T(UiText.Back), Close) };
+        if (problem.UpdateHelps && UpdateService.Current is { } updates)
+        {
+            // The host has a newer version than this game knew of when it started.
+            buttons.Insert(0, new PanelButton(Localizer.T(UiText.LookForUpdate), () =>
+            {
+                Close();
+                updates.CheckAgain();
+            }));
+        }
+        else if (problem.CanRetry && triedLobby != 0)
+        {
+            buttons.Insert(0, new PanelButton(Localizer.T(UiText.TryAgain), () => Join(triedLobby, triedHost)));
+        }
+
+        return new PopupContent(Localizer.T(UiText.JoinProblemTitle), problem.Describe(Localizer.Language), buttons.ToArray())
+        {
+            Cancel = Close,
+        };
+    }
+
+    /// <summary>The name the save game knows its host by (its host has always played in it, so is among its members); empty if not known.</summary>
     private static string HostName(Group group) =>
-        group.Members.FirstOrDefault(m => m.Key == group.Host)?.Name ?? Localizer.T(UiText.GroupHostUnknown);
+        group.Members.FirstOrDefault(m => m.Key == group.Host)?.Name ?? string.Empty;
+
+    private static string HostLine(Group group) =>
+        HostName(group) is { Length: > 0 } name ? Localizer.F(UiText.GroupCardHost, name) : string.Empty;
 
     /// <summary>This player's key, as the save games name their players.</summary>
     private string OwnKey => selfId != 0 ? SteamTransport.KeyFor(selfId) : string.Empty;

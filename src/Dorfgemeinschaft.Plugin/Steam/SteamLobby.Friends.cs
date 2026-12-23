@@ -101,8 +101,9 @@ internal sealed partial class SteamLobby
     }
 
     /// <summary>
-    /// A friend's lobby answered. It counts as an open table only if it is a lobby of this mod in this
-    /// version, the friend in it is its host, and it names a group; its data is checked like any message.
+    /// A friend's lobby answered. It counts as an open table only if it is a lobby of this mod, the friend in it is
+    /// its host, and it names a group; its data is checked like any message. A table of another version shows too: a
+    /// click says why nobody can sit down there.
     /// </summary>
     private void OnLobbyData(LobbyDataUpdate update)
     {
@@ -119,11 +120,11 @@ internal sealed partial class SteamLobby
         }
 
         var matchmaking = SteamNative.Matchmaking();
+        var version = SteamNative.GetLobbyData(matchmaking, lobby, LobbyMarker);
         if (update.Success == 0
             || SteamNative.GetLobbyData(matchmaking, lobby, OpenTable.HostKey) != friend.ToString(CultureInfo.InvariantCulture)
             || !OpenTable.TryRead(
-                SteamNative.GetLobbyData(matchmaking, lobby, LobbyMarker),
-                Plugin.ModVersion,
+                version,
                 SteamNative.GetLobbyData(matchmaking, lobby, OpenTable.GroupKey),
                 SteamNative.GetLobbyData(matchmaking, lobby, OpenTable.PlayersKey),
                 MaxPlayers,
@@ -134,49 +135,85 @@ internal sealed partial class SteamLobby
         }
 
         var host = PlayerName.Sanitize(SteamNative.GetFriendPersonaName(SteamNative.Friends(), friend));
-        openTables[group] = new SeenTable(lobby, host, SteamTransport.KeyFor(friend), players, Time.realtimeSinceStartup);
+        openTables[group] = new SeenTable(lobby, host, SteamTransport.KeyFor(friend), version, players, Time.realtimeSinceStartup);
     }
 
     /// <summary>The card of a group a friend has a table open for: the line says where, and a click sits down there.</summary>
     private MenuCard? OpenTableCard(Group group, UnityEngine.Texture2D? picture)
     {
-        // Only its host opens a table with a save game; another member's table for it is not shown.
-        if (!openTables.TryGetValue(group.Id, out var table) || (group.Host.Length > 0 && group.Host != table.HostKey))
+        if (TableOf(group) is not { } table)
         {
             return null;
         }
 
         // Who sits at the table is shown in the lobby; the card only says where it is.
-        return new MenuCard(GroupTitle(group), Localizer.F(UiText.OpenAt, table.Host), () => JoinTable(table.Lobby))
+        return new MenuCard(GroupTitle(group), Localizer.F(UiText.OpenAt, table.Host), () => JoinTable(table))
         {
             Picture = picture,
             Announced = true,
         };
     }
 
-    private void JoinTable(ulong lobby)
+    /// <summary>The table a friend has open for the group. Only its host opens one; another member's table for it does not count.</summary>
+    private SeenTable? TableOf(Group group) =>
+        openTables.TryGetValue(group.Id, out var table) && (group.Host.Length == 0 || group.Host == table.HostKey) ? table : null;
+
+    private void JoinTable(SeenTable table)
     {
+        othersGroupShown = null;
+        if (table.Version != Plugin.ModVersion)
+        {
+            Plugin.Log.LogInfo($"Multiplayer: the friend's table has mod version {table.Version}; not joined.");
+            ShowJoinProblem(JoinProblem.ModVersion(table.Host, table.Version, Plugin.ModVersion));
+            return;
+        }
+
         Plugin.Log.LogInfo("Multiplayer: joining a friend's open table.");
-        Join(lobby);
+        Join(table.Lobby, table.Host);
+    }
+
+    /// <summary>Where the host of a save game is right now, as Steam shows it to their friends.</summary>
+    private HostWhereabouts Whereabouts(Group group)
+    {
+        if (TableOf(group) != null)
+        {
+            return HostWhereabouts.TableOpen;
+        }
+
+        if (!TryGetSteamId(group.Host, out var host))
+        {
+            return HostWhereabouts.Unknown;
+        }
+
+        var friends = SteamNative.Friends();
+        return !SteamNative.HasFriend(friends, host, SteamNative.FriendFlagImmediate) ? HostWhereabouts.NotAFriend
+            : SteamNative.GetFriendGamePlayed(friends, host, out var game) && game.AppId == DorfromantikAppId ? HostWhereabouts.Playing
+            : SteamNative.GetFriendPersonaState(friends, host) == SteamNative.PersonaStateOffline ? HostWhereabouts.Offline
+            : HostWhereabouts.NotPlaying;
     }
 
     /// <summary>For the host session: whether a player key (a Steam ID) is one of this player's friends.</summary>
-    private static bool IsFriend(string key)
+    private static bool IsFriend(string key) =>
+        TryGetSteamId(key, out var id) && SteamNative.HasFriend(SteamNative.Friends(), id, SteamNative.FriendFlagImmediate);
+
+    /// <summary>The Steam ID in a player key; false for a key of another kind.</summary>
+    private static bool TryGetSteamId(string key, out ulong id)
     {
         const string Prefix = "steam:";
+        id = 0;
         return key.StartsWith(Prefix, StringComparison.Ordinal)
-            && ulong.TryParse(key.Substring(Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-            && id != 0
-            && SteamNative.HasFriend(SteamNative.Friends(), id, SteamNative.FriendFlagImmediate);
+            && ulong.TryParse(key.Substring(Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out id)
+            && id != 0;
     }
 
     private sealed class SeenTable
     {
-        public SeenTable(ulong lobby, string host, string hostKey, int players, float seenAt)
+        public SeenTable(ulong lobby, string host, string hostKey, string version, int players, float seenAt)
         {
             Lobby = lobby;
             Host = host;
             HostKey = hostKey;
+            Version = version;
             Players = players;
             SeenAt = seenAt;
         }
@@ -187,6 +224,9 @@ internal sealed partial class SteamLobby
 
         /// <summary>The host's player key, as save games name their host.</summary>
         public string HostKey { get; }
+
+        /// <summary>The host's version of the mod.</summary>
+        public string Version { get; }
 
         public int Players { get; }
 

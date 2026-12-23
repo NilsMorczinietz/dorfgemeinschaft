@@ -103,9 +103,12 @@ how far the save game is, see [Hearts](#hearts).
   already running in multiplayer mode, it joins right away.
 - **Open tables:** when a Steam friend hosts one of your save games, its card says *Open at …* (see the picture under
   [Save games](#save-games)). One click sits you down, no invitation needed.
+- **Not open yet:** a click on the card says where its host is (offline, not playing, playing without this save game
+  open). Leave the panel open: once the host opens the save game, **Join** appears in it.
 
 Only the save game's players and the host's Steam friends are let in, never a player who was removed from it.
-Everyone needs the same version of Dorfromantik and of the mod; if something differs, the message names the reason.
+Everyone needs the same version of Dorfromantik and of the mod. If joining does not work, a panel names the reason and
+offers what helps (**Try again**, **Look for update**). The host sees who is on the way as *Joining …* on a free seat.
 
 ## A shared game
 

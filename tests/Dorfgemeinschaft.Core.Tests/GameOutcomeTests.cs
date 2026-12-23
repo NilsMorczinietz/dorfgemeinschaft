@@ -49,12 +49,10 @@ public sealed class GameOutcomeTests
     }
 
     [Fact]
-    public void ARejectionSaysWhatTheHostHas()
+    public void OnlyAFinishedGameIsAnnouncedAsEnded()
     {
-        var outcome = GameOutcome.Rejected(RejectReason.ModVersionMismatch, "0.2.0");
-
-        Assert.Equal("The host uses version 0.2.0 of the mod.", outcome.Describe(UiLanguage.English));
-        Assert.Equal("Der Host nutzt Version 0.2.0 der Mod.", outcome.Describe(UiLanguage.German));
+        Assert.Equal("Spiel beendet: 3 Plättchen gelegt, gemeinsam 9 Punkte.", GameOutcome.GameOver(3, 9).Announce(UiLanguage.German));
+        Assert.Equal("Der Host hat das Spiel beendet.", GameOutcome.Of(OutcomeKind.EndedByHost).Announce(UiLanguage.German));
     }
 
     [Fact]
@@ -84,14 +82,15 @@ public sealed class GameOutcomeTests
     {
         var text = GameOutcome.Rejected((RejectReason)99, string.Empty).Describe(UiLanguage.English);
 
-        Assert.Equal("The game could not go on: 99", text);
+        Assert.Equal(GameOutcome.Failed(string.Empty).Describe(UiLanguage.English), text);
     }
 
     [Fact]
-    public void AFailureKeepsItsDetail()
+    public void AFailureKeepsItsDetailForTheLog()
     {
-        Assert.Equal(
-            "Das Spiel konnte nicht weiterlaufen: the shared game was closed on this computer",
-            GameOutcome.Failed("the shared game was closed on this computer").Describe(UiLanguage.German));
+        var outcome = GameOutcome.Failed("the shared game was closed on this computer");
+
+        Assert.Equal("the shared game was closed on this computer", outcome.Detail);
+        Assert.Equal("Ein Fehler hat das Spiel beendet. Einzelheiten stehen in der Datei BepInEx/LogOutput.log.", outcome.Describe(UiLanguage.German));
     }
 }

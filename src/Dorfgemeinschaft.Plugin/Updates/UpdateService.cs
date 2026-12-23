@@ -113,6 +113,18 @@ internal sealed class UpdateService : MonoBehaviour
         quitAt = Time.realtimeSinceStartup + QuitDelaySeconds;
     }
 
+    /// <summary>Looks once more, e.g. when a host turns out to have a newer version than this game found when it started.</summary>
+    public void CheckAgain()
+    {
+        if (Result.State == UpdateState.Checking || Starting)
+        {
+            return;
+        }
+
+        Result = new ReleaseCheckResult(UpdateState.Checking, null, string.Empty);
+        StartCoroutine(Check());
+    }
+
     /// <summary>What is new, and where to download by hand.</summary>
     public void OpenReleasePage() => ExternalLink.Open(Result.Latest?.Page ?? ProjectLinks.Releases);
 

@@ -26,6 +26,12 @@ public enum OutcomeKind
     /// <summary>The host removed this player because their game kept drifting.</summary>
     KeptDrifting,
 
+    /// <summary>The host removed this player from the save game while they sat at its table.</summary>
+    Removed,
+
+    /// <summary>The host's game never answered: this player had no seat yet (see <see cref="JoinProblem"/>).</summary>
+    NoAnswer,
+
     /// <summary>The host turned the connection down; see <see cref="GameOutcome.Reason"/>.</summary>
     Rejected,
 
@@ -92,7 +98,7 @@ public readonly struct GameOutcome
     /// <summary>What the host has where this player differs (a version, a protocol number).</summary>
     public string Expected => expected ?? string.Empty;
 
-    /// <summary>Technical detail of a failure; English, from the log.</summary>
+    /// <summary>Technical detail of a failure, in English and only for the log.</summary>
     public string Detail => detail ?? string.Empty;
 
     /// <summary>What each player added to a finished game (tiles, points), as the host counted it; empty otherwise.</summary>
@@ -141,6 +147,10 @@ public readonly struct GameOutcome
         return won == 0 ? text : text + " " + UiStrings.Get(language, won == 1 ? UiText.OutcomeNewHeart : UiText.OutcomeNewHearts);
     }
 
+    /// <summary>The end of a game for the menu: a finished one under its title, anything else just says what happened.</summary>
+    public string Announce(UiLanguage language) =>
+        Kind == OutcomeKind.GameOver ? UiStrings.Get(language, UiText.OutcomeTitle) + ": " + Describe(language) : Describe(language);
+
     /// <summary>Only what happened, in one short sentence (no note on the saved game): for the line on the board.</summary>
     public string Headline(UiLanguage language) => What(language);
 
@@ -154,22 +164,10 @@ public readonly struct GameOutcome
         OutcomeKind.EndedByHost => UiStrings.Get(language, UiText.OutcomeEndedByHost),
         OutcomeKind.HostLost => UiStrings.Get(language, UiText.OutcomeHostLost),
         OutcomeKind.KeptDrifting => UiStrings.Get(language, UiText.OutcomeKeptDrifting),
-        OutcomeKind.Rejected => Rejection(language, Reason, Expected),
-        _ => UiStrings.Format(language, UiText.OutcomeFailed, Detail),
-    };
-
-    /// <summary>Why the host turned this player away, and what the host has instead.</summary>
-    public static string Rejection(UiLanguage language, RejectReason reason, string expected) => reason switch
-    {
-        RejectReason.ProtocolMismatch => UiStrings.Format(language, UiText.RejectProtocol, expected),
-        RejectReason.ModVersionMismatch => UiStrings.Format(language, UiText.RejectModVersion, expected),
-        RejectReason.GameVersionMismatch => UiStrings.Format(language, UiText.RejectGameVersion, expected),
-        RejectReason.GameFull => UiStrings.Get(language, UiText.RejectFull),
-        RejectReason.GameAlreadyRunning => UiStrings.Get(language, UiText.RejectRunning),
-        RejectReason.GameContentMismatch => UiStrings.Get(language, UiText.RejectContent),
-        RejectReason.GameKeepsDiverging => UiStrings.Get(language, UiText.OutcomeKeptDrifting),
-        RejectReason.NotInvited => UiStrings.Get(language, UiText.RejectNotInvited),
-        RejectReason.Removed => UiStrings.Get(language, UiText.RejectRemoved),
-        _ => UiStrings.Format(language, UiText.OutcomeFailed, reason.ToString()),
+        OutcomeKind.Removed => UiStrings.Get(language, UiText.OutcomeRemoved),
+        OutcomeKind.NoAnswer => UiStrings.Get(language, UiText.OutcomeNoAnswer),
+        OutcomeKind.Rejected when Reason == RejectReason.GameKeepsDiverging => UiStrings.Get(language, UiText.OutcomeKeptDrifting),
+        OutcomeKind.Rejected when JoinProblem.FromOutcome(this, null, string.Empty, string.Empty) is { } problem => problem.Describe(language),
+        _ => UiStrings.Get(language, UiText.OutcomeFailed),
     };
 }

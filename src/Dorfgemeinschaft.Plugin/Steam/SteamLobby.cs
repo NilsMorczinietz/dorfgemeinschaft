@@ -36,6 +36,9 @@ internal sealed partial class SteamLobby : MonoBehaviour
     private const float SteamTimeoutSeconds = 30f;
     private const float PanelWidth = 340f;
 
+    /// <summary>Often enough that a guest shows as joining before they sit.</summary>
+    private const float MemberRefreshSeconds = 0.5f;
+
     private static readonly Color Hint = new Color(1f, 1f, 1f, 0.6f);
     private static readonly Color Notice = new Color(1f, 0.85f, 0.55f);
 
@@ -46,6 +49,18 @@ internal sealed partial class SteamLobby : MonoBehaviour
 
     /// <summary>An invitation accepted while the update check was still running.</summary>
     private ulong joinAfterCheck;
+
+    /// <summary>The table last tried, and its host's name (empty if not known), for "Try again".</summary>
+    private ulong triedLobby;
+    private string triedHost = string.Empty;
+
+    /// <summary>Why the last try to sit down failed, until the player closes it.</summary>
+    private JoinProblem? joinProblem;
+    private bool joinProblemSeen;
+
+    /// <summary>Host: who is in the lobby but has no seat yet.</summary>
+    private readonly JoiningPlayers joining = new JoiningPlayers();
+    private IReadOnlyList<string> joiningNames = Array.Empty<string>();
     private CallResult<LobbyCreated>? created;
     private CallResult<LobbyEnter>? joined;
     private Callback<GameLobbyJoinRequested>? joinRequested;
@@ -127,6 +142,11 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 {
                     message = null;
                 }
+                else if (JoinProblem.FromOutcome(outcome, triedHost, Plugin.ModVersion, Application.version) is { } problem)
+                {
+                    // No game has ended: the player did not get to the table.
+                    ShowJoinProblem(problem);
+                }
                 else
                 {
                     ShowOutcome(outcome, OwnName());
@@ -146,7 +166,7 @@ internal sealed partial class SteamLobby : MonoBehaviour
             case Stage.Idle when joinAfterCheck != 0 && !UpdateService.IsChecking:
                 var lobby = joinAfterCheck;
                 joinAfterCheck = 0;
-                Join(lobby);
+                Join(lobby, triedHost);
                 break;
             case Stage.Idle when menu.IsOpen && Time.realtimeSinceStartup >= nextFriendScan:
                 ScanFriends();
@@ -187,45 +207,75 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 NextSelfTestStep();
                 break;
             case 3 when waited > 1f:
+                // What a guest reads: a host with a newer mod, then a save game whose host is not there.
+                ShowJoinProblem(JoinProblem.ModVersion("Mara", "99.0.0", Plugin.ModVersion));
+                NextSelfTestStep();
+                break;
+            case 4 when waited > 1f:
+                failure = joinProblem == null ? "the reason for not joining is not shown" : null;
+                ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-join-problem.png", 1);
+                NextSelfTestStep();
+                break;
+            case 5 when waited > 0.5f:
+                joinProblem = null;
+                othersGroupShown = Group.New(Guid.NewGuid(), 0, GroupProgress.Empty, "Mara", SteamTransport.KeyFor(1));
+                Plugin.Log.LogInfo($"Multiplayer self-test: own Steam state {SteamNative.GetFriendPersonaState(SteamNative.Friends(), selfId)}, host {Whereabouts(othersGroupShown)}.");
+                NextSelfTestStep();
+                break;
+            case 6 when waited > 1f:
+                ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-host-away.png", 1);
+                NextSelfTestStep();
+                break;
+            case 7 when waited > 1f:
                 Host();
                 NextSelfTestStep();
                 break;
-            case 4 when stage == Stage.InGame && net != null && memberCount == 1 && net.Seats.Count == 1 && waited > 3f:
+            case 8 when stage == Stage.InGame && net != null && memberCount == 1 && net.Seats.Count == 1 && waited > 3f:
                 failure = menu.IsOpen ? null : "the multiplayer screen closed while hosting";
                 ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, ".png"), 1);
                 NextSelfTestStep();
                 break;
-            case 5 when net != null && waited > 1f:
+            case 9 when waited > 0.5f:
+                // Someone on the way, as the host sees them for a moment.
+                joiningNames = new[] { "Mara" };
+                nextMemberRefresh = now + 3f;
+                NextSelfTestStep();
+                break;
+            case 10 when waited > 1f:
+                ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-joining.png", 1);
+                NextSelfTestStep();
+                break;
+            case 11 when net != null && waited > 1f:
                 lobbyPage = LobbyPage.Settings;
                 failure = net.LobbySettings.HidesStack ? null : "a new table does not hide the stack";
                 NextSelfTestStep();
                 break;
-            case 6 when net != null && waited > 1.5f:
+            case 12 when net != null && waited > 1.5f:
                 // The settings tab, then its switch turned off with a click.
                 ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-settings.png", 1);
                 NextSelfTestStep();
                 break;
-            case 7 when net != null && waited > 0.5f:
+            case 13 when net != null && waited > 0.5f:
                 failure = menu.PressFirstSwitch() ? null : "the settings page has no switch to press";
                 NextSelfTestStep();
                 break;
-            case 8 when net != null && waited > 1f:
+            case 14 when net != null && waited > 1f:
                 failure = net.LobbySettings.HidesStack ? "the switch did not show the stack" : null;
                 ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-settings-off.png", 1);
                 NextSelfTestStep();
                 break;
-            case 9 when waited > 1f:
+            case 15 when waited > 1f:
                 ResetLobbyPages();
                 MainMenuUi.Instance.SwitchToScreen(MainMenuScreenType.NavigationBar);
                 NextSelfTestStep();
                 break;
-            case 10 when waited > 1.5f:
+            case 16 when waited > 1.5f:
                 // The start screen again, now with a table: its corner says Multiplayer instead of the mode.
                 failure = LabelledMultiplayer() ? null : $"with a table the start screen says '{MultiplayerMenuPatches.ModeLabelText}'";
                 ScreenCapture.CaptureScreenshot(System.IO.Path.ChangeExtension(selfTestResultPath, null) + "-home-table.png", 1);
                 NextSelfTestStep();
                 break;
-            case 11 when net != null && waited > 1f:
+            case 17 when net != null && waited > 1f:
                 // Alone at the table and already able to begin: a game can start with the host alone.
                 failure = !net.IsHost || !net.InLobby || !net.CanStartGame || net.PlayerCount != 1
                     ? $"unexpected lobby state: {net.Status}"
@@ -233,14 +283,14 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 net.Leave();
                 NextSelfTestStep();
                 break;
-            case 12 when stage == Stage.Idle && NetGame.Active == null && waited > 1f:
+            case 18 when stage == Stage.Idle && NetGame.Active == null && waited > 1f:
                 failure = LabelledMultiplayer() ? "the start screen still says Multiplayer after leaving" : null;
 
                 // Hosted again: the game window is then closed with the lobby open, as a player may do.
                 Host();
                 NextSelfTestStep();
                 break;
-            case 13 when stage == Stage.InGame && net != null && memberCount == 1 && waited > 2f:
+            case 19 when stage == Stage.InGame && net != null && memberCount == 1 && waited > 2f:
                 FinishSelfTest(true, "menu entry and screen built, lobby hosted from it, shown with one member and left; hosted again and the game closed");
                 return;
         }
@@ -287,7 +337,7 @@ internal sealed partial class SteamLobby : MonoBehaviour
         selfId = SteamUser.GetSteamID().m_SteamID;
         created = new CallResult<LobbyCreated>(OnLobbyCreated);
         joined = new CallResult<LobbyEnter>(OnLobbyJoined);
-        joinRequested = Callback<GameLobbyJoinRequested>.Create(request => Join(request.LobbyId));
+        joinRequested = Callback<GameLobbyJoinRequested>.Create(request => Join(request.LobbyId, PlayerName.Sanitize(SteamNative.GetFriendPersonaName(SteamNative.Friends(), request.FriendId))));
         lobbyDataUpdated = Callback<LobbyDataUpdate>.Create(OnLobbyData);
         // Relays only: a direct route (ICE) would show the players each other's IP address, depending on each one's Steam
         // settings. Set before anything is sent or accepted; the game itself has no other networking.
@@ -307,7 +357,7 @@ internal sealed partial class SteamLobby : MonoBehaviour
 
         if (joinAfterStart != 0)
         {
-            Join(joinAfterStart);
+            Join(joinAfterStart, string.Empty);
         }
     }
 
@@ -320,6 +370,8 @@ internal sealed partial class SteamLobby : MonoBehaviour
 
         stage = Stage.Creating;
         message = null;
+        joinProblem = null;
+        othersGroupShown = null;
         groupNameDraft = null;
         groupToDelete = null;
 
@@ -339,7 +391,7 @@ internal sealed partial class SteamLobby : MonoBehaviour
             stage = Stage.Idle;
             var code = result.Result;
             Plugin.Log.LogWarning($"Multiplayer: Steam could not create a lobby (code {code}).");
-            message = () => Localizer.F(UiText.LobbyCreateFailed, code);
+            message = () => Localizer.T(UiText.LobbyCreateFailed);
             return;
         }
 
@@ -357,8 +409,18 @@ internal sealed partial class SteamLobby : MonoBehaviour
         hostGroup = null;
     }
 
-    /// <summary>From an accepted invitation, in the running game or on its command line.</summary>
-    private void Join(ulong lobby)
+    /// <summary>The player could not sit down: the screen says why, and what helps.</summary>
+    private void ShowJoinProblem(JoinProblem problem)
+    {
+        message = null;
+        joinProblem = problem;
+        joinProblemSeen = false;
+        menu.Open();
+    }
+
+    /// <summary>From a click on an open table, or an accepted invitation in the running game or on its command line.</summary>
+    /// <param name="host">The host's name (of an invitation: of who sent it, usually the host); empty if not known.</param>
+    private void Join(ulong lobby, string host)
     {
         if (stage != Stage.Idle || NetGame.Active != null)
         {
@@ -369,6 +431,10 @@ internal sealed partial class SteamLobby : MonoBehaviour
         // The player accepted an invitation and should see what happens with it.
         menu.Open();
         message = null;
+        joinProblem = null;
+        othersGroupShown = null;
+        triedLobby = lobby;
+        triedHost = host;
         if (UpdateService.IsChecking)
         {
             joinAfterCheck = lobby;
@@ -397,9 +463,9 @@ internal sealed partial class SteamLobby : MonoBehaviour
         if (ioFailure || result.EnterResponse != LobbyEnter.ResponseSuccess)
         {
             stage = Stage.Idle;
-            var code = result.EnterResponse;
+            var code = ioFailure ? 0 : result.EnterResponse;
             Plugin.Log.LogWarning($"Multiplayer: could not join the lobby (code {code}).");
-            message = () => Localizer.F(UiText.JoinFailed, code);
+            ShowJoinProblem(JoinProblem.FromSteam(code, triedHost));
             return;
         }
 
@@ -408,16 +474,22 @@ internal sealed partial class SteamLobby : MonoBehaviour
         var hostVersion = SteamNative.GetLobbyData(matchmaking, lobby, LobbyMarker);
         var hostId = SteamNative.GetLobbyOwner(matchmaking, lobby);
         var shownVersion = PlayerName.Sanitize(hostVersion);
-        Func<string>? problem =
-            hostVersion.Length == 0 ? () => Localizer.T(UiText.NotAModGame)
-            : hostVersion != Plugin.ModVersion ? () => Localizer.F(UiText.OtherModVersion, shownVersion, Plugin.ModVersion)
-            : hostId == 0 || hostId == selfId ? () => Localizer.T(UiText.HostGone)
+        if (hostId != 0 && hostId != selfId)
+        {
+            // An invitation can come from another guest; now the host is known.
+            triedHost = PlayerName.Sanitize(SteamNative.GetFriendPersonaName(SteamNative.Friends(), hostId));
+        }
+
+        var problem =
+            hostVersion.Length == 0 ? JoinProblem.Of(JoinProblemKind.NotAModGame, triedHost)
+            : hostVersion != Plugin.ModVersion ? JoinProblem.ModVersion(triedHost, shownVersion, Plugin.ModVersion)
+            : hostId == 0 || hostId == selfId ? JoinProblem.Of(JoinProblemKind.TableClosed, triedHost)
             : null;
         if (problem != null)
         {
             SteamNative.LeaveLobby(matchmaking, lobby);
             stage = Stage.Idle;
-            message = problem;
+            ShowJoinProblem(problem);
             Plugin.Log.LogWarning($"Multiplayer: left the lobby again (mod version '{shownVersion}', host present: {hostId != 0 && hostId != selfId}).");
             return;
         }
@@ -445,6 +517,8 @@ internal sealed partial class SteamLobby : MonoBehaviour
         stage = Stage.InGame;
         nextMemberRefresh = 0f;
         writtenGroup = writtenPlayers = null;
+        joining.Clear();
+        joiningNames = Array.Empty<string>();
     }
 
     /// <summary>
@@ -465,12 +539,34 @@ internal sealed partial class SteamLobby : MonoBehaviour
         }
     }
 
-    /// <summary>Steam's own view of the lobby, for the self-test; the names on the panel come from the host.</summary>
+    /// <summary>
+    /// Steam's own view of the lobby: for the self-test, and for the host to see who is about to sit down. The names of
+    /// those at the table come from the session.
+    /// </summary>
     private void RefreshMembers()
     {
-        nextMemberRefresh = Time.realtimeSinceStartup + 1f;
-        memberCount = SteamNative.GetNumLobbyMembers(SteamNative.Matchmaking(), lobbyId);
+        nextMemberRefresh = Time.realtimeSinceStartup + MemberRefreshSeconds;
+        var matchmaking = SteamNative.Matchmaking();
+        memberCount = SteamNative.GetNumLobbyMembers(matchmaking, lobbyId);
         WriteTableData();
+        if (NetGame.Active is not { IsHost: true } net)
+        {
+            return;
+        }
+
+        var guests = new List<ulong>();
+        for (var i = 0; i < Math.Min(memberCount, MaxPlayers); i++)
+        {
+            var member = SteamNative.GetLobbyMemberByIndex(matchmaking, lobbyId, i);
+            if (member != 0 && member != selfId)
+            {
+                guests.Add(member);
+            }
+        }
+
+        joiningNames = joining.Update(guests, id => net.HasSeat(SteamTransport.KeyFor(id)), (long)(Time.realtimeSinceStartup * 1000f))
+            .Select(id => PlayerName.Sanitize(SteamNative.GetFriendPersonaName(SteamNative.Friends(), id)))
+            .ToList();
     }
 
     private static string OwnName() => PlayerName.Sanitize(SteamNative.GetPersonaName(SteamNative.Friends()));
@@ -478,7 +574,7 @@ internal sealed partial class SteamLobby : MonoBehaviour
     /// <summary>Says how the last game ended; a finished one also lists what each player added (<paramref name="self"/> is this player's name).</summary>
     private void ShowOutcome(GameOutcome outcome, string self)
     {
-        message = () => Localizer.T(UiText.OutcomeTitle) + ": " + outcome.Describe(Localizer.Language);
+        message = () => outcome.Announce(Localizer.Language);
         outcomeMessage = message;
         outcomeTally = outcome.Kind == OutcomeKind.GameOver ? outcome.Tally : Array.Empty<PlayerTally>();
         outcomeSelf = self;
@@ -557,12 +653,20 @@ internal sealed partial class SteamLobby : MonoBehaviour
             content.Text(notice!, MenuTextKind.Notice);
         }
 
-        // A question asked on the screen goes when the screen does.
+        // A question asked on the screen goes when the screen does; a failed join opens the screen first.
+        joinProblemSeen |= menu.IsOpen && joinProblem != null;
         if (!menu.IsOpen && !menu.GaveUp)
         {
+            if (joinProblemSeen)
+            {
+                joinProblem = null;
+                joinProblemSeen = false;
+            }
+
             groupNameDraft = null;
             groupToDelete = null;
             removedGroupShown = null;
+            othersGroupShown = null;
             askNewGame = false;
             shownGame = null;
             memberToChange = null;
@@ -718,7 +822,7 @@ internal sealed partial class SteamLobby : MonoBehaviour
     }
 
     /// <summary>The players at the table, the local one marked; then the free places as empty, pale rows (four rows in all).</summary>
-    private static void AddSeats(MenuContent content, NetGame net)
+    private void AddSeats(MenuContent content, NetGame net)
     {
         foreach (var seat in net.Seats)
         {
@@ -730,7 +834,14 @@ internal sealed partial class SteamLobby : MonoBehaviour
                 seat.Present));
         }
 
-        for (var free = net.Seats.Count; free < MaxPlayers; free++)
+        // Who is on the way stands, pale, on the next free places.
+        var coming = net.IsHost ? joiningNames.Take(Math.Max(0, MaxPlayers - net.Seats.Count)).ToList() : new List<string>();
+        foreach (var name in coming)
+        {
+            content.Seat(new MenuSeat(-1, name, Localizer.T(UiText.SeatJoining), isLocal: false, present: false));
+        }
+
+        for (var free = net.Seats.Count + coming.Count; free < MaxPlayers; free++)
         {
             content.Seat(new MenuSeat(-1, string.Empty, string.Empty, isLocal: false, present: false));
         }

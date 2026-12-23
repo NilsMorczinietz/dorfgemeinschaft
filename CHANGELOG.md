@@ -5,6 +5,17 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Added
+- The host sees who is on the way: a guest's name stands on a free seat with *Joining …* until they sit.
+
+### Changed
+- A click on another player's save game that is not open says why: its host is offline, not playing Dorfromantik, playing
+  but without this save game open, or not a Steam friend. Once the host opens it, **Join** appears right there.
+- If joining does not work, a panel names the reason in plain words and offers what helps: **Try again**, or
+  **Look for update** when the host has a newer version of the mod. A save game open in another version now shows as
+  open too and says who has to update.
+- "Game ended" only stands over a finished game, no longer over a failed attempt to join.
+
 ## [0.8.0] - 2026-12-23
 
 ### Added
