@@ -9,6 +9,7 @@ using Dorfgemeinschaft.Plugin.Sandbox;
 using Dorfgemeinschaft.Recording;
 using Dorfgemeinschaft.Session;
 using Dorfgemeinschaft.Settings;
+using DG.Tweening;
 using UnityEngine;
 
 namespace Dorfgemeinschaft.Plugin.Net;
@@ -331,6 +332,7 @@ internal sealed class UnityGameAdapter : IGameAdapter
 
         if (tile.RotationIndex != rotation)
         {
+            StopTurning(tile);
             placer.RotatePreviewTileTo(rotation, animate: false);
         }
 
@@ -645,7 +647,22 @@ internal sealed class UnityGameAdapter : IGameAdapter
         if (placer.CurrentTile == tile && tile.RotationIndex != rotation
             && (!tile.TileFitCanChangeOnRotate || TileFitter.TileFitsInSlotAtRotation(tile, slot, rotation)))
         {
+            StopTurning(tile);
             placer.RotatePreviewTileTo(rotation, animate);
+        }
+    }
+
+    /// <summary>
+    /// Ends the turning animation the game may have started on the tile's picture: moving a tile whose
+    /// fit changes with the turn (rivers, rails) turns it to fit with a short tween
+    /// (<c>TileVisual.Rotate</c>). Turned on at once afterwards, the tween would carry on and leave the
+    /// picture in the old position while the tile counts in the new one.
+    /// </summary>
+    private static void StopTurning(Tile tile)
+    {
+        if (tile.TileVisual != null)
+        {
+            tile.TileVisual.transform.DOKill();
         }
     }
 
@@ -778,6 +795,36 @@ internal sealed class UnityGameAdapter : IGameAdapter
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Placed tiles whose picture is turned otherwise than the tile counts (see <see cref="StopTurning"/>);
+    /// for the test report. Null while there is no board.
+    /// </summary>
+    public int? TilesShownTurnedWrong()
+    {
+        if (!gameReady || placer == null || placer.world == null)
+        {
+            return null;
+        }
+
+        var wrong = 0;
+        foreach (var tile in placer.world.GetAllPlacedTiles())
+        {
+            if (tile == null || tile.TileVisual == null)
+            {
+                continue;
+            }
+
+            // Difference of the two angles folded into 0..180 degrees (the game's Unity lacks Mathf.DeltaAngle).
+            var difference = ((tile.TileVisual.transform.localEulerAngles.y - tile.RotationIndex * 60f) % 360f + 360f) % 360f;
+            if (Math.Min(difference, 360f - difference) > 1f)
+            {
+                wrong++;
+            }
+        }
+
+        return wrong;
     }
 
     private bool AnySlotIsValid()

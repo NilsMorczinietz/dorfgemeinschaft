@@ -24,6 +24,7 @@
     <Reference Include="UnityEngine.UI" HintPath="$(GameManagedPath)/UnityEngine.UI.dll" Private="false" />
     <Reference Include="Assembly-CSharp-firstpass" HintPath="$(GameManagedPath)/Assembly-CSharp-firstpass.dll" Private="false" />
     <Reference Include="Unity.TextMeshPro" HintPath="$(GameManagedPath)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="DOTween" HintPath="$(GameManagedPath)/DOTween.dll" Private="false" />
   </ItemGroup>
   <Target Name="RequireGame" BeforeTargets="ResolveAssemblyReferences" Condition="'$(GameInstalled)' != 'true'">
     <Error Text="Dorfromantik not found at '$(GamePath)'. The plugin compiles against the installed game: set GamePath in Local.props." />

@@ -975,6 +975,7 @@ internal sealed partial class NetGame : MonoBehaviour
             "pointers-shown: " + pointersShown.ToString(CultureInfo.InvariantCulture),
             "beacons-shown: " + beaconsShown.ToString(CultureInfo.InvariantCulture),
             "focus-moves: " + focusMoves.ToString(CultureInfo.InvariantCulture),
+            "tiles-shown-turned-wrong: " + (adapter.TilesShownTurnedWrong()?.ToString(CultureInfo.InvariantCulture) ?? "-"),
             "catch-ups: " + (host?.CatchUps ?? client?.Resyncs ?? 0).ToString(CultureInfo.InvariantCulture),
             "fault: " + (setup.Fault == InjectedFault.None ? "none"
                 : $"{setup.Fault.ToString().ToLowerInvariant()}@{setup.FaultAt}{(fault != null && !fault.Injected ? " (not reached)" : string.Empty)}"),

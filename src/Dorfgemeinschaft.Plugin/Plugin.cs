@@ -373,6 +373,7 @@ public sealed class Plugin : BaseUnityPlugin
             harmony.CreateClassProcessor(typeof(SharedGamePatches)).Patch();
             harmony.CreateClassProcessor(typeof(SharedBoard.Patches)).Patch();
             harmony.CreateClassProcessor(typeof(QuestAdvancePatch)).Patch();
+            harmony.CreateClassProcessor(typeof(StackTileSeedPatch)).Patch();
         });
 
     private static bool FreezeProgress()

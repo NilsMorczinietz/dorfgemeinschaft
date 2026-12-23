@@ -283,6 +283,9 @@ case "$scenario" in
     check "no desync reported" '[ "$(field "$host_name" desync-reports)" = 0 ]'
     check "everyone stayed" '[ "$(field "$host_name" players)" = "$players at the start, $players at the end" ]'
     for name in "${names[@]:1}"; do check "$name has the host's board" "same_as_host $name"; done
+    for name in "${names[@]}"; do
+      check "$name shows every tile turned as it lies" '[ "$(field '"$name"' tiles-shown-turned-wrong)" = 0 ]'
+    done
     for name in "${names[@]:1}"; do check "$name saved the host's group" "same_group_as_host $name"; done
     for name in "${names[@]:1}"; do check "$name unlocked what the host unlocked" "same_unlocks_as_host $name"; done
     if [ "$(field "$host_name" restored)" = 0 ]; then

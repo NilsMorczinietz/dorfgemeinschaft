@@ -5,6 +5,15 @@ All notable changes for players. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-23
+
+### Fixed
+- The water train station the game hands out at 2500 points (and again at higher scores) can be placed in shared
+  games: every player's game now gets the very same tile. Before, each game drew its own, the placement never matched
+  and the game got stuck or sent a player away.
+- River and rail tiles no longer show up turned the wrong way after a game was continued or a player caught up: the
+  picture of a tile could stay in the position the game first turned it to, while the tile counted in its real one.
+
 ## [0.5.2] - 2026-12-21
 
 ### Security
@@ -172,7 +181,8 @@ First public preview. Built for Dorfromantik 1.2.3.3 (Unity 2021.3.45f2) on Wind
 - Updates are signed: the mod only accepts a release whose manifest carries the project's signature, and the installer
   only installs the package with exactly the checksum from that manifest.
 
-[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/NilsMorczinietz/dorfgemeinschaft/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.3
 [0.5.2]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.2
 [0.5.1]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.1
 [0.5.0]: https://github.com/NilsMorczinietz/dorfgemeinschaft/releases/tag/v0.5.0
